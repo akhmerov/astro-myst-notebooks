@@ -11,8 +11,8 @@ document engine to process pages, includes, references, and computed outputs,
 then renders the resolved documents through Astro. Your repository keeps its
 pages, branding, components, and scientific Python dependencies.
 
-**Alpha:** these instructions describe [`0.5.0-alpha.0`](https://github.com/akhmerov/astro-myst-notebooks/releases/tag/v0.5.0-alpha.0).
-The alpha changes the document pipeline and configuration from `0.4.x`. The package is
+**Beta:** these instructions describe [`0.5.0-beta.0`](https://github.com/akhmerov/astro-myst-notebooks/releases/tag/v0.5.0-beta.0).
+The beta changes the document pipeline and configuration from `0.4.x`. The package is
 not published on npm. The [public documentation](https://akhmerov.github.io/astro-myst-notebooks/)
 tracks `main` and may describe a different version.
 
@@ -25,7 +25,7 @@ You need [Node.js](https://nodejs.org/) 22.12+ on the 22.x line, or Node.js 24+,
 Run the following from the root of the project you want to document:
 
 ```sh
-archive=https://github.com/akhmerov/astro-myst-notebooks/releases/download/v0.5.0-alpha.0/astro-myst-notebooks-0.5.0-alpha.0.tgz
+archive=https://github.com/akhmerov/astro-myst-notebooks/releases/download/v0.5.0-beta.0/astro-myst-notebooks-0.5.0-beta.0.tgz
 npm exec --yes --package="$archive" -- astro-myst-notebooks init --package "$archive"
 pixi run -e docs docs-dev
 ```

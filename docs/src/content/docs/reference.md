@@ -305,9 +305,10 @@ Consumers do not import anything from this checkout and need no unpublished
 workspace dependency. See [development](development.md#standalone-autodoc-workspace)
 for packaging that plugin independently.
 
-## Migrate from the previous alpha
+(migrate-to-0-5)=
+## Migrate to 0.5
 
-This is a breaking alpha migration. Keep your Astro configuration and browser
+The 0.5 pipeline changes the configuration used by 0.4.x and earlier previews. Keep your Astro configuration and browser
 runtime settings, then make these changes:
 
 - Replace `api.packages` and `api.runner` with `api.modules`, `api.searchPaths`,

@@ -15,7 +15,7 @@ initializer, and [Pixi](https://pixi.sh/) to manage Python and the build tools.
 Your project can contain `pixi.toml` or `pyproject.toml`, or start as an empty
 directory. After initialization, its Pixi environment provides Node and Python.
 
-These commands use the compiled archive from the [GitHub prerelease](https://github.com/akhmerov/astro-myst-notebooks/releases/tag/v0.5.0-alpha.0).
+These commands use the compiled archive from the [GitHub prerelease](https://github.com/akhmerov/astro-myst-notebooks/releases/tag/v0.5.0-beta.0).
 Earlier `0.4.x` releases use a different configuration.
 
 ## Create the site
@@ -23,7 +23,7 @@ Earlier `0.4.x` releases use a different configuration.
 Run from the root of the project you want to document:
 
 ```sh
-archive=https://github.com/akhmerov/astro-myst-notebooks/releases/download/v0.5.0-alpha.0/astro-myst-notebooks-0.5.0-alpha.0.tgz
+archive=https://github.com/akhmerov/astro-myst-notebooks/releases/download/v0.5.0-beta.0/astro-myst-notebooks-0.5.0-beta.0.tgz
 npm exec --yes --package="$archive" -- astro-myst-notebooks init --package "$archive"
 pixi run -e docs docs-dev
 ```
@@ -159,7 +159,6 @@ creates API pages and typed reference inventories; you can also place an
 `autodoc` directive in an authored page. No Pydocs plugin or middleware is
 required. See [Python API documentation](reference.md#python-api-documentation).
 
-Existing alpha consumers must replace the old `api.packages` and `api.runner`
-configuration with `api.modules` and `api.searchPaths`. Follow the
-[configuration migration](reference.md#migrate-from-the-previous-alpha) before
-adopting this archive.
+If your configuration uses `api.packages` or `api.runner`, switch to
+`api.modules` and `api.searchPaths`. The [migration guide](reference.md#migrate-to-0-5)
+lists the other configuration changes.

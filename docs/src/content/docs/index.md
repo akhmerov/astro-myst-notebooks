@@ -16,7 +16,7 @@ equations, source selections, and rich output.
 
 ## Start with a working page
 
-[Set up a site](setup.md) explains how to get the alpha archive
+[Set up a site](setup.md) explains how to get the beta archive
 and initialize a documentation project from it. Then follow the
 [walkthrough](walkthrough.md) and [Author MyST](authoring.md).
 
@@ -44,7 +44,7 @@ invalidate them. See [execution settings](reference.md#native-execution).
 
 ## Project status
 
-This documentation describes **0.5.0-alpha.0**. APIs and behavior may change
+This documentation describes **0.5.0-beta.0**. APIs and behavior may change
 before 0.5.0.
 
 MyST owns document semantics; the Astro adapter supports a defined set of
