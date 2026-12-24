@@ -159,9 +159,11 @@ test('project-wide DOI opt-out preserves ordinary DOI hyperlinks', () => fixture
   assert.match(await render(engine, page), /href="https:\/\/doi.org\/10\.1112\/jtopol\/jtm001"/);
 }));
 
-test('a role in a GFM table keeps each neighboring cell tied to its own source', () => fixture(async (root, engine) => {
+test('a role in a GFM table keeps cell origins after a labelled display equation', () => fixture(async (root, engine) => {
   const source = [
-    '# Home', '', 'A matching phrase, outside the table.', '', '(target)=', '```{math}', 'x^2', '```', '',
+    '# Home', '', 'A matching phrase, outside the table.', '',
+    '```md', '$$', 'example', '$$ (literal-label)', '```', '',
+    '$$', 'x^2', '$$ (target)', '',
     '| Quantity | Reference | Later cell |', '|---|---|---|',
     '| A matching phrase, $x^2$ | {eq}`target` | A matching phrase, $x^2$ |',
     '| second | plain | last |', '',
@@ -174,11 +176,12 @@ test('a role in a GFM table keeps each neighboring cell tied to its own source',
   const offsets = phrases.map(node => {
     const origin = node.data.origin;
     assert.equal(origin.kind, 'exact');
-    assert.equal(origin.position.start.line, 12);
+    assert.equal(origin.position.start.line, 17);
     assert.equal(source.slice(origin.start, origin.end), 'A matching phrase, ');
     return origin.start;
   });
   assert.ok(offsets[0] < offsets[1]);
+  assert.equal(nodes(page.mdast, 'code')[0].value, '$$\nexample\n$$ (literal-label)');
   assert.match(await render(engine, page, { sourceMaps: false }), /href="#target"/);
 }));
 
@@ -236,6 +239,7 @@ test('trusted SVG stays inline and simplified math has inexact authored provenan
   const source = [
     '# Title', '', 'The sign is $\\pm$, the angle is $^{\\circ}$, and the number is $2.50$.',
     '', 'The powers and indices are $2^3$ and $4_{-5}$. A negative value is $-0.878$.', '',
+    'Repeated negative values $-0.01$ and $-0.01$. Plain text uses -0.01. A short decimal is $-.5$.', '',
     'Repeated powers $6^7$ and', '$6^7$.', '', 'One formula on', 'a continuation $8^9$.', '', '```{raw-html}',
     '<figure class="theme-figure"><svg viewBox="0 0 20 20"><path class="theme-line" d="M0 0h10"/></svg></figure>',
     '```', '', '```{csv-table}', '', 'price,$5.75$', '```', '',
@@ -263,6 +267,12 @@ test('trusted SVG stays inline and simplified math has inexact authored provenan
   const html = await render(engine, page);
   assert.match(html, /−5<\/span><\/sub>/);
   assert.match(html, />−0\.878<\/span>/);
+  const repeatedNegatives = nodes(page.mdast, 'text').filter(node => node.value === '-0.01');
+  assert.equal(repeatedNegatives.length, 2);
+  assert.ok(repeatedNegatives.every(node => node.data.origin.kind === 'range'));
+  assert.equal((html.match(/>−0\.01<\/span>/g) ?? []).length, 2);
+  assert.match(html, /Plain text uses -0\.01\./);
+  assert.match(html, />−\.5<\/span>/);
   assert.equal(nodes(page.mdast, 'text').find(node => node.value === '5.75').data.origin.transformation, 'csv');
   assert.match(html, /<figure class="theme-figure"><svg viewBox="0 0 20 20"><path class="theme-line"/);
 }));

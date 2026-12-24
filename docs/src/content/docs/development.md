@@ -99,7 +99,7 @@ execution contracts, styles, browser files, and a runtime copy of the canonical
 autodoc workspace. It contains no dependency on a local workspace link.
 Documentation source and site output are excluded.
 
-This branch uses `0.5.0-beta.1`. An archive from the previous
+This branch uses `0.5.0`. An archive from the previous
 `0.4.x` pipeline does not test the new API. Before sharing a build, validate the
 actual archive in fresh consumers and retain its checksum. Publication is a
 separate action; building or testing an archive does not publish a release.
@@ -131,13 +131,13 @@ binary or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE`. The consumer is retained for
 inspection. To validate a specific local archive:
 
 ```sh
-pixi run npm run release:check -- --archive /absolute/path/to/astro-myst-notebooks-0.5.0-beta.1.tgz --api --browser
+pixi run npm run release:check -- --archive /absolute/path/to/astro-myst-notebooks-0.5.0.tgz --api --browser
 ```
 
 To initialize another project from that archive, run in the consumer's root:
 
 ```sh
-archive=/absolute/path/to/astro-myst-notebooks-0.5.0-beta.1.tgz
+archive=/absolute/path/to/astro-myst-notebooks-0.5.0.tgz
 npm exec --yes --package="$archive" -- astro-myst-notebooks init --package "$archive"
 ```
 
@@ -198,8 +198,8 @@ pipeline would duplicate the same correctness obligations.
 ## Publish the documentation
 
 The [public documentation](https://akhmerov.github.io/astro-myst-notebooks/)
-tracks `main` and displays a prerelease notice. It can describe changes newer than
-the latest downloadable preview. Use the GitHub release archive for a specific version.
+tracks `main`. It can describe changes newer than the latest GitHub release.
+Use the release archive for a specific version.
 
 The documentation workflow builds with the Pages origin and repository path,
 checks the output, and runs browser notebook tests before deployment. GitHub

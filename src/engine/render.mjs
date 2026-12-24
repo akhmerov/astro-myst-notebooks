@@ -265,7 +265,7 @@ export async function renderPage(page, { root, base = '/', interactive = true, p
   const sources = new Map();
   await finalizeOrigins(tree, { root, sources });
   visit(tree, 'text', node => {
-    if (node.data?.astroSimplifiedMath) node.value = node.value.replace(/-(?=\d)/g, '−');
+    if (node.data?.astroSimplifiedMath) node.value = node.value.replace(/-(?=\d|\.\d)/g, '−');
   });
   await restoreListSpacing(tree, { root, path: file.path });
   const headings = [];

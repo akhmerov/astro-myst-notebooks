@@ -9,7 +9,6 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'Astro MyST Notebooks',
-      components: { Banner: './src/components/PrereleaseBanner.astro' },
       plugins: [notebooks({
         presentation: { input: 'show', stderr: 'remove' },
         execution: { cwd: new URL('../', import.meta.url), timeout: 30 },

@@ -66,9 +66,33 @@ function* within(entries, start, end) {
   }
 }
 
-const parseMarkdown = source => fromMarkdown(source, {
-  extensions: [gfm(), math()], mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()],
-});
+const mystTokens = source => createTokenizer({ extensions: { smartquotes: false } }).parse(source, {});
+
+function parseMarkdown(source, tokens) {
+  let lexical = source;
+  if (/\$\$[ \t]*\(/.test(source)) {
+    // MyST allows a label after a closing math fence. Remove only labels the
+    // tokenizer actually parsed, without changing any source offsets.
+    const starts = lineStarts(source);
+    const parts = [];
+    let offset = 0;
+    for (const token of tokens ?? mystTokens(source)) {
+      if (token.type !== 'math_block_label') continue;
+      const after = token.map[1];
+      const start = starts[after - 1];
+      const closing = source.slice(start, starts[after]).trimEnd();
+      const label = `(${token.info})`;
+      if (!closing.endsWith(label) || !closing.slice(0, -label.length).trimEnd().endsWith(token.markup)) continue;
+      const labelStart = start + closing.length - label.length;
+      parts.push(source.slice(offset, labelStart), ' '.repeat(label.length));
+      offset = labelStart + label.length;
+    }
+    if (parts.length) lexical = parts.join('') + source.slice(offset);
+  }
+  return fromMarkdown(lexical, {
+    extensions: [gfm(), math()], mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()],
+  });
+}
 // The pinned CLI runs this pass before document plugins, with symbols disabled.
 function simplifyMath(value) {
   const formula = { type: 'inlineMath', value };
@@ -107,8 +131,8 @@ export function attachOrigins(tree, source, path, root, fullSource = source, opt
   const lineOf = offset => lowerBound(starts, offset + 1, value => value);
   const inlineKinds = new Set(['emphasis', 'strong', 'delete', 'link', 'crossReference', 'subscript', 'superscript', 'underline', 'smallcaps', 'span', 'abbreviation', 'keyboard', 'pythonReference']);
   const contextKind = type => type === 'linkReference' ? 'link' : inlineKinds.has(type) ? type : null;
-  const collect = (text, offset = 0, context = [], role) => {
-    const ast = parseMarkdown(text);
+  const collect = (text, offset = 0, context = [], role, tokens) => {
+    const ast = parseMarkdown(text, tokens);
     visit(ast, 'table', table => {
       const first = lineOf(offset + table.position.start.offset);
       const last = lineOf(offset + table.position.end.offset);
@@ -131,9 +155,10 @@ export function attachOrigins(tree, source, path, root, fullSource = source, opt
     }
     walk(ast, context);
   };
-  collect(source);
   // The public MyST tokenizer retains directive body starts before expansion.
-  const raw = tokensToMyst(source, createTokenizer({ extensions: { smartquotes: false } }).parse(source, {}));
+  const tokens = mystTokens(source);
+  collect(source, 0, [], undefined, tokens);
+  const raw = tokensToMyst(source, tokens);
   const bodies = new Map();
   const titles = new Map();
   visit(raw, 'mystDirective', node => {
@@ -207,6 +232,9 @@ export function attachOrigins(tree, source, path, root, fullSource = source, opt
   const valueKey = options.restoreTypography ? normalizeTypography : value => value;
   const keyOf = (type, context, value) => JSON.stringify([type, context, valueKey(value)]);
   const candidates = indexEntries(lexical, entry => keyOf(entry.type, entry.context, entry.value));
+  const negativeText = indexEntries(lexical.filter(entry =>
+    entry.type === 'text' && !entry.simplified && /^-(?:\d|\.\d)/.test(entry.value)),
+  entry => keyOf(entry.type, entry.context, entry.value));
   const structured = indexEntries(mathSpans, entry => JSON.stringify([entry.context, entry.shape]));
   const used = new Set();
   const authoredCells = new WeakMap();
@@ -250,7 +278,8 @@ export function attachOrigins(tree, source, path, root, fullSource = source, opt
       }
     }
     if (node.type === 'text' || node.type === 'inlineCode') {
-      const bucket = candidates.get(keyOf(node.type, context.join('/'), node.value));
+      const key = keyOf(node.type, context.join('/'), node.value);
+      const bucket = candidates.get(key);
       let entry;
       let simplified = false;
       for (const candidate of within(bucket, bounds.start, bounds.end)) {
@@ -272,7 +301,15 @@ export function attachOrigins(tree, source, path, root, fullSource = source, opt
           mapped = origin(start, start + node.value.length, 'exact');
         } else mapped = origin(entry.start, entry.end, raw === node.value ? 'exact' : 'range');
         if (entry.role) mapped.authoredRole = entry.role;
-      } else if (simplified) mapped.transformation = 'markdown';
+      } else if (simplified) {
+        mapped.transformation = 'markdown';
+        // Repeated numbers can be known math even when their individual
+        // positions are ambiguous. Keep the range and render the minus sign.
+        if (node.type === 'text' && /^-(?:\d|\.\d)/.test(node.value) &&
+            within(negativeText.get(key), bounds.start, bounds.end).next().done) {
+          node.data = { ...node.data, astroSimplifiedMath: true };
+        }
+      }
     }
     if (node.type === 'code' && node.executable && directiveBody) {
       const start = directiveBody.start;
