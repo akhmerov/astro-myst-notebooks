@@ -142,7 +142,7 @@ lockfile. Preserve the built site when exact redistribution matters.
 
 Previous alpha builds may have left directories with 64-character hexadecimal
 names in `notebooks/browser/` under Astro's `cacheDir`. The default path is
-`node_modules/.astro/notebooks/browser/`. After a successful beta build and
+`node_modules/.astro/notebooks/browser/`. After a successful 0.5 build and
 once alpha builds have stopped, remove those directories from the CI cache
 before saving it again. Keep `base-v3/`, which holds the current environment.
 
