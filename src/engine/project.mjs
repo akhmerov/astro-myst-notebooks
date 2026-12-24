@@ -69,7 +69,8 @@ function resolveDocumentDownloads(documents, root) {
   const anchors = new Map();
   for (const { page, file, url, published } of documents) {
     if (!published) continue;
-    const bySource = new Map();
+    const pageAnchors = new Set();
+    const bySource = new Map([[file, pageAnchors]]);
     anchors.set(url, bySource);
     function walk(node, source) {
       if (node.type === 'include') {
@@ -80,8 +81,9 @@ function resolveDocumentDownloads(documents, root) {
           includes.get(source).add(url);
         }
       }
-      const id = node.html_id ?? (node.type === 'heading' ? node.identifier : undefined);
+      const id = node.html_id ?? (['heading', 'code'].includes(node.type) ? node.identifier : undefined);
       if (id) {
+        pageAnchors.add(id);
         if (!bySource.has(source)) bySource.set(source, new Set());
         bySource.get(source).add(id);
       }
@@ -302,7 +304,10 @@ export default {
     for (const entries of Object.values(inventory.data)) for (const entry of Object.values(entries)) {
       const [page, fragment] = entry.location.split('#');
       const url = engine.routes.get('/' + page.replace(/^\//, '').replace(/\/$/, '')) ?? engine.routes.get(page);
-      if (url) entry.location = url.slice(prefix.length).replace(/^\//, '') + (fragment ? '#' + fragment : '') || './';
+      if (url) {
+        const path = url.slice(prefix.length).replace(/^\//, '') || './';
+        entry.location = path + (fragment ? '#' + fragment : '');
+      }
     }
     for (const entry of documentEntries) {
       if (inventory.data['std:doc']?.[entry.name]) throw new Error(`Duplicate document inventory name: ${entry.name}`);

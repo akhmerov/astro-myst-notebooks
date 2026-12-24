@@ -1,6 +1,6 @@
 import { chmod, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 await mkdir(new URL('../dist/templates/', import.meta.url), { recursive: true });
-for (const path of ['execute.py',
+for (const path of ['execute.py', 'notebooks/pack-mounts.py',
   'execution-contract.json', 'environment-contract.json', 'notebooks/style.css', 'templates/environment.yml',
   'starlight/PageTitle.astro']) {
   await copyFile(new URL(`../src/${path}`, import.meta.url), new URL(`../dist/${path}`, import.meta.url));

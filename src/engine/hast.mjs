@@ -16,6 +16,12 @@ export const mystRehype = locations => ({
     allowDangerousHtml: true,
     handlers: {
       text: locations.text,
+      span: (h, node) => h(node, 'span', { className: node.class?.split(/\s+/).filter(Boolean),
+        id: node.html_id ?? node.identifier }, all(h, node)),
+      smallcaps: (h, node) => h(node, 'span', { style: 'font-variant: small-caps' }, all(h, node)),
+      underline: (h, node) => h(node, 'u', all(h, node)),
+      div: (h, node) => h(node, 'div', { className: node.class?.split(/\s+/).filter(Boolean),
+        id: node.html_id ?? node.identifier }, all(h, node)),
       block: (h, node) => h(node, 'div', { className: ['block'], dataBlock: node.meta, id: node.html_id ?? node.identifier }, all(h, node)),
       // The default MyST handlers emit `class`, which duplicates the HAST
       // `className` supplied above; browsers then discard the themed classes.
@@ -71,6 +77,35 @@ export const mystRehype = locations => ({
       }, []),
       definitionTerm: (h, node) => h(node, 'dt', { id: node.html_id ?? node.identifier }, all(h, node)),
       inlineCode: (h, node) => h(node, 'code', [locations.text(h, node)]),
+      code: (h, node) => {
+        const id = node.html_id ?? node.identifier;
+        const classes = [node.lang && `language-${node.lang}`, ...(node.class?.split(/\s+/) ?? [])].filter(Boolean);
+        const code = h(node, 'code', { className: classes.length ? classes : undefined },
+          [{ type: 'text', value: node.value ? node.value + '\n' : '' }]);
+        const block = h(node, 'pre', [code]);
+        // Expressive Code replaces the pre/code pair and its attributes.
+        return id ? h(node, 'div', { id }, [block]) : block;
+      },
+      table: (h, node) => {
+        const rows = node.children;
+        const firstBody = rows.findIndex(row => !row.children.length || row.children.some(cell => !cell.header));
+        const headerRows = firstBody === -1 ? rows.length : firstBody;
+        const rendered = rows.map(row => {
+          let column = 0;
+          return h(row, 'tr', row.children.map(cell => {
+            const align = cell.align ?? (Array.isArray(node.align) ? node.align[column] : undefined);
+            column += cell.colspan ?? 1;
+            return h(cell, cell.header ? 'th' : 'td', {
+              style: ['left', 'center', 'right'].includes(align) ? `text-align: ${align}` : undefined,
+              colSpan: cell.colspan, rowSpan: cell.rowspan,
+            }, all(h, cell));
+          }));
+        });
+        const sections = [];
+        if (headerRows) sections.push(h(node, 'thead', rendered.slice(0, headerRows)));
+        if (headerRows < rows.length) sections.push(h(node, 'tbody', rendered.slice(headerRows)));
+        return h(node, 'table', { id: node.html_id ?? node.identifier }, sections);
+      },
       captionNumber: (h, node) => h(node, 'span', { className: ['caption-number'] }, [{ type: 'text', value: node.children?.map(child => child.value ?? '').join('') ?? node.enumerator ?? '' }]),
       // Use standard HAST className arrays so rehype-katex can render the math.
       math: (h, node) => h(node, 'div', { id: node.html_id ?? node.identifier }, [h(node, 'pre', [h(node, 'code', {

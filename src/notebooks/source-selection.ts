@@ -55,7 +55,9 @@ export function resolveSourceSelection(range: Range): SourceSelection {
   const spans = [...container.querySelectorAll<HTMLElement>('[data-source-location], [data-source-generated]')];
   if (container.matches('[data-source-location], [data-source-generated]')) spans.unshift(container as HTMLElement);
   const ranges: SourceSelection['ranges'] = [];
+  let covered: HTMLElement | undefined;
   for (const span of spans) {
+    if (covered?.contains(span)) continue;
     if (!range.intersectsNode(span)) continue;
     const selection = document.createRange();
     selection.selectNodeContents(span);
@@ -63,6 +65,7 @@ export function resolveSourceSelection(range: Range): SourceSelection {
     if (range.compareBoundaryPoints(Range.END_TO_END, selection) < 0) selection.setEnd(range.endContainer, range.endOffset);
     const text = selection.toString();
     if (!text) continue;
+    covered = span;
     let origin = decodeSourceLocation(span);
     if (origin?.kind === 'exact') {
       const prefix = document.createRange(); prefix.selectNodeContents(span);

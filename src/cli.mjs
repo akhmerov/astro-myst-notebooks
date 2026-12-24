@@ -14,7 +14,9 @@ function run(command, args, cwd) {
   if (result.error || result.status !== 0) throw new Error(`${command} failed. The generated files are retained for inspection.`);
 }
 
-export async function initialize({ root = process.cwd(), dir = 'docs', environment = 'docs', api, packageSpec = `astro-myst-notebooks@${packageJson.version}`, install = true, dryRun = false } = {}) {
+const releaseArchive = `https://github.com/akhmerov/astro-myst-notebooks/releases/download/v${packageJson.version}/astro-myst-notebooks-${packageJson.version}.tgz`;
+
+export async function initialize({ root = process.cwd(), dir = 'docs', environment = 'docs', api, packageSpec = releaseArchive, install = true, dryRun = false } = {}) {
   root = resolve(root);
   const site = resolve(root, dir);
   const localDir = relative(root, site).split(sep).join('/');
@@ -39,12 +41,15 @@ export async function initialize({ root = process.cwd(), dir = 'docs', environme
   for (const name of taskNames) if (data.tasks?.[name] || data.feature?.[feature]?.tasks?.[name]) throw new Error(`Pixi task ${name} already exists; choose a new site in a fresh consumer or configure the preset in the existing site`);
   const parent = relative(site,root).split(sep).join('/') + '/';
   const title = basename(root);
+  const packagePath = packageSpec.replace(/^file:/, '');
+  const relativeArchive = /^\.\.?[/\\]/.test(packagePath) || /^[^:/\\][^:]*\.tgz$/.test(packagePath);
+  const dependency = relativeArchive ? pathToFileURL(resolve(root, packagePath)).href : packageSpec;
   const apiOptions = api ? `, api: { modules: [${JSON.stringify(api)}], searchPaths: [${JSON.stringify(parent)}], parser: 'numpy' }` : '';
   const files = {
     'package.json': JSON.stringify({ name: `${title.replace(/[^a-z0-9-]/gi,'-').toLowerCase()}-docs`, private:true, type:'module',
       scripts:{dev:'astro dev',build:'astro build',preview:'astro preview'},
       allowScripts: Object.fromEntries(Object.entries(packageJson.allowScripts ?? {}).filter(([name]) => name.startsWith('esbuild@'))),
-      dependencies:{ 'astro-myst-notebooks': packageSpec, astro:packageJson.peerDependencies.astro, '@astrojs/starlight':packageJson.peerDependencies['@astrojs/starlight'] } },null,2)+'\n',
+      dependencies:{ 'astro-myst-notebooks': dependency, astro:packageJson.peerDependencies.astro, '@astrojs/starlight':packageJson.peerDependencies['@astrojs/starlight'] } },null,2)+'\n',
     'astro.config.mjs': `import { defineConfig } from 'astro/config';\nimport starlight from '@astrojs/starlight';\nimport notebooks from 'astro-myst-notebooks/starlight';\n\nexport default defineConfig({\n  integrations: [starlight({\n    title: ${JSON.stringify(title)},\n    plugins: [notebooks({ execution: { cwd: new URL(${JSON.stringify(parent)}, import.meta.url) }${apiOptions} })],\n  })],\n});\n`,
     'src/content.config.ts': "import { notebookCollections } from 'astro-myst-notebooks/starlight/content';\n\nexport const collections = notebookCollections();\n",
     'src/content/docs/index.md': '---\ntitle: Welcome\n---\n\n```{code-cell} python\nprint("Hello from Jupyter")\n```\n',
@@ -72,11 +77,11 @@ export async function initialize({ root = process.cwd(), dir = 'docs', environme
   const declaredPypi={...data['pypi-dependencies'],...data.feature?.[feature]?.['pypi-dependencies']};
   const pythonAdditions=Object.entries(pypi).filter(([name])=>!declaredPypi[name]).map(([name,range])=>name+range);
   if(pythonAdditions.length) run('pixi',['add',...common,'--feature',feature,'--pypi','--no-install',...pythonAdditions],root);
-  if(!env) run('pixi',['workspace','environment','add',...common,environment,'--feature',feature],root);
   run('pixi',['task','add',...common,'--feature',feature,'--cwd',localDir,'docs-install','npm ci'],root);
   for(const [name,command] of [['docs','npm run build'],['docs-preview','npm run preview --']]) {
     run('pixi',['task','add',...common,'--feature',feature,'--cwd',localDir,'--depends-on','docs-install','--',name,command],root);
   }
+  if(!env) run('pixi',['workspace','environment','add',...common,environment,'--feature',feature],root);
   // Pixi's CLI accepts argument names but not defaults. Append our new task
   // as a TOML table, without rewriting existing tasks or serializer output.
   const task = { cmd: 'npm run dev -- --port {{ port }}', cwd: localDir,

@@ -50,10 +50,23 @@ export default function notebooks(options: Options = {}): AstroIntegration {
   if ('inputVisibility' in options) throw new Error('inputVisibility was removed in 0.4; use presentation.input: show, hide, or remove');
   validatePresentation(options.presentation);
   let engine: ReturnType<typeof registerEngine> | undefined;
+  let disposeEnvironment: (() => Promise<void>) | undefined;
   return {
     name: 'astro-myst-notebooks',
     hooks: {
-      'astro:build:done': async ({ dir }) => { if (engine?.manifest) await publishEngine(engine, dir); },
+      'astro:build:done': async ({ dir }) => {
+        try {
+          if (engine?.manifest) await publishEngine(engine, dir);
+        } finally {
+          await disposeEnvironment?.();
+        }
+      },
+      'astro:server:setup': ({ server, logger }) => {
+        const dispose = disposeEnvironment;
+        server.httpServer?.once('close', () => {
+          void dispose?.().catch(error => logger.warn(`Could not remove the staged browser environment: ${error}`));
+        });
+      },
       'astro:config:setup': async (setup) => {
         const { config, updateConfig, injectScript, command, logger } = setup;
         const paths = notebookPaths(config);
@@ -83,6 +96,7 @@ export default function notebooks(options: Options = {}): AstroIntegration {
         if (settings && (command === 'build' || command === 'dev')) {
           if ('xeus' in settings || 'packages' in settings) throw new Error('Use interactive.environment for the Xeus environment; Pyodide and interactive.xeus were removed in 0.3');
           const environment = await buildEnvironment(settings, { root: config.root, cache: paths.cache, python: settings.python ?? execution.python, log: message => logger.info(message) });
+          disposeEnvironment = environment.dispose;
           const assetVersion = createHash('sha256').update(runtimeVersion + environment.version).digest('hex').slice(0, 20);
           const assetDestination = `thebe/${assetVersion}`;
           const browser: BrowserOptions = {
@@ -97,7 +111,11 @@ export default function notebooks(options: Options = {}): AstroIntegration {
             { src: posix(xeus), dest: `${assetDestination}/xeus`, rename: { stripBase: depth } });
           injectScript('page', `const notebookBase = ${JSON.stringify(runtimeBase)}; import(/* @vite-ignore */ notebookBase + '/element.js').then(({ defineNotebooks }) => defineNotebooks(${JSON.stringify(browser)}));`);
         }
-        updateConfig({ vite: { plugins: [...viteStaticCopy({ targets }), {
+        const ignored = config.vite.server?.watch && config.vite.server.watch.ignored;
+        updateConfig({ vite: { server: { watch: { ignored: [
+          ...(Array.isArray(ignored) ? ignored : ignored ? [ignored] : []),
+          /(?:^|[\\/])(?:\.pixi|\.venv|_build|node_modules)(?:[\\/]|$)/,
+        ] } }, plugins: [...viteStaticCopy({ targets }), {
           name: 'astro-myst-public-assets',
           configureServer(server) {
             server.middlewares.use(async (request, response, next) => {

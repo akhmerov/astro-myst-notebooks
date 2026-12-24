@@ -10,21 +10,20 @@ integration runs MyST and renders its resolved documents.
 
 ## Before you start
 
-You need [Node.js](https://nodejs.org/) 22.12 or newer to run npm and the
+You need [Node.js](https://nodejs.org/) 22.12+ on the 22.x line, or Node.js 24+, to run npm and the
 initializer, and [Pixi](https://pixi.sh/) to manage Python and the build tools.
 Your project can contain `pixi.toml` or `pyproject.toml`, or start as an empty
 directory. After initialization, its Pixi environment provides Node and Python.
 
-Download `astro-myst-notebooks-0.5.0-alpha.0.tgz` from the [GitHub prerelease](https://github.com/akhmerov/astro-myst-notebooks/releases/tag/v0.5.0-alpha.0).
-To build the archive from a checkout, run `pixi run pack`. Earlier `0.4.x`
-releases use a different configuration.
+These commands use the compiled archive from the [GitHub prerelease](https://github.com/akhmerov/astro-myst-notebooks/releases/tag/v0.5.0-alpha.0).
+Earlier `0.4.x` releases use a different configuration.
 
 ## Create the site
 
 Run from the root of the project you want to document:
 
 ```sh
-archive=/absolute/path/to/astro-myst-notebooks-0.5.0-alpha.0.tgz
+archive=https://github.com/akhmerov/astro-myst-notebooks/releases/download/v0.5.0-alpha.0/astro-myst-notebooks-0.5.0-alpha.0.tgz
 npm exec --yes --package="$archive" -- astro-myst-notebooks init --package "$archive"
 pixi run -e docs docs-dev
 ```
@@ -51,8 +50,10 @@ Useful options:
 - `--dry-run` lists the intended changes without writing them.
 
 Commit the authored configuration, `environment.yml`, `pixi.lock`, and
-`docs/package-lock.json`. Retain the archive at the path recorded in the npm
-lockfile for later installs. Ignore generated `.astro/`, `_build/`, and
+`docs/package-lock.json`. The GitHub archive URL lets other machines install
+from the same lockfile. To test a local archive, run `pixi run pack` in the package
+checkout, set `archive` to the absolute path of the resulting `.tgz`, and keep
+that file available for later installs. Ignore generated `.astro/`, `_build/`, and
 `.astro-myst.generated.yml` files; the initializer creates those ignore rules.
 
 ## Work on the documentation

@@ -128,17 +128,21 @@ cannot replace the wheel under `/opt/wheels` when `interactive.wheel` is used.
 
 ## Reuse and refresh environments
 
-The environment cache records the declaration, builder versions, command,
-normalized local-wheel contents, mounted file contents and destinations, and
-hashes of the completed output files.
-Ordinary prose edits reuse the prepared environment. Wheel ZIP timestamps do
-not force a rebuild. Changing environment inputs or finding damaged output
-triggers a new build; a failed refresh leaves the previous cache intact.
+The cache keeps one solved browser environment per Astro site. Changes to
+`environment.yml`, the builder versions, or the build command trigger a new
+solve. A damaged cache also triggers a rebuild. Each site build adds its
+current mounted files and local wheel to a copy of the cached environment.
+Editing them updates the browser assets without solving the environment again.
+Unchanged wheel contents retain the same browser asset URLs.
 
 Use `interactive: { refresh: true }` to resolve packages again, then remove the
 flag. An unchanged declaration can resolve differently when upstream channels
 change. The cache records the resulting artifacts but is not a portable conda
 lockfile. Preserve the built site when exact redistribution matters.
+
+Previous alpha builds may have left per-build directories under
+`node_modules/.astro/notebooks/browser/`. Those directories have 64-character
+hexadecimal names and can be removed once builds using the old package have stopped.
 
 ## Run, edit, and restart
 

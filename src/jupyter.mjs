@@ -39,19 +39,22 @@ function requestPython(request, { python = 'python', cwd, timeout = 120, pixi,
     };
     // The kernel has its own process group. Terminate it directly before its
     // adapter, including if nbclient startup/cleanup or a native call hangs.
-    const deadline = setTimeout(() => {
+    const terminateAdapter = () => {
       terminateKernels();
       if (child.pid) {
         if (process.platform === 'win32') child.kill('SIGKILL');
         else { try { process.kill(-child.pid, 'SIGKILL'); } catch {} }
       }
+    };
+    const deadline = setTimeout(() => {
+      terminateAdapter();
       reject(new Error('Jupyter process deadline exceeded'));
     }, deadlineSeconds * 1000);
     let stdout = '', stderr = '';
     child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
     child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
     child.on('error', error => { clearTimeout(deadline); reject(error); });
-    child.stdin.on('error', reject);
+    child.stdin.on('error', error => { clearTimeout(deadline); terminateAdapter(); reject(error); });
     child.on('close', code => {
       clearTimeout(deadline);
       terminateKernels();

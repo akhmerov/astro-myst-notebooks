@@ -28,7 +28,7 @@ const supported = new Set([
   'outputs', 'output', 'span', 'resolvedCitation',
   'tabSet', 'tabItem', 'grid', 'grid-item', 'card', 'cardTitle', 'header', 'footer',
   'glossary', 'mermaid', 'iframe', 'keyboard', 'footnoteDefinition', 'footnoteReference',
-  'details', 'summary',
+  'details', 'summary', 'smallcaps', 'underline', 'div',
 ]);
 const headingText = node => {
   const words = [];

@@ -155,6 +155,9 @@ an existing Pixi environment; those tools are distinct from reader Python.
 kernel from Xeus or install a second Python distribution. Set it when the
 JupyterLite tools already live in another Pixi environment. See
 [browser execution](browser.md) for environment caching, mounts, and wheels.
+If you supply a custom `interactive.command`, it must build the standard
+JupyterLite Xeus layout. The package uses `xeus/kernels.json` to locate each
+environment's `empack_env_meta.json` and `kernel_packages/` for mounts and wheels.
 
 Browser assets are prepared and published only when `interactive` is set to an
 options object. Page frontmatter `thebe: false` disables controls on that page.

@@ -4,11 +4,11 @@ import { fileURLToPath } from 'node:url';
 import { toHtml } from 'hast-util-to-html';
 import { fromHtml } from 'hast-util-from-html';
 import { visit } from 'unist-util-visit';
-import { executePage } from '../dist/jupyter.mjs';
+import { checkEnvironment, executePage } from '../dist/jupyter.mjs';
 import { renderOutput } from '../dist/mime.mjs';
 import { ansiToHast } from '../dist/ansi.mjs';
 import { renderEngine as render } from './helpers/engine.mjs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -22,6 +22,18 @@ const elements = html => {
   visit(fromHtml(html, { fragment: true }), 'element', node => { result.push(node); });
   return result;
 };
+
+test('Pixi execution validates top-level and feature requirements, including wildcards', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'jupyter-pixi-'));
+  try {
+    const manifest = join(root, 'pixi.toml');
+    await writeFile(manifest, '[dependencies]\nnbclient = "0.10.*"\nnbformat = "*"\nipykernel = ">=6,<8"\n');
+    await checkEnvironment({ pixi: { manifest, feature: 'default' } });
+    await checkEnvironment({ pixi: { manifest, feature: 'docs' } });
+    await writeFile(manifest, '[feature.docs.dependencies]\nnbclient = "0.0.*"\n', { flag: 'a' });
+    await assert.rejects(checkEnvironment({ pixi: { manifest, feature: 'docs' } }), /does not satisfy Pixi requirement 0\.0\.\*/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
 
 test('real Jupyter state, MIME bundles, display updates, clear_output, and kernel isolation', async () => {
   const notebook = await executePage([

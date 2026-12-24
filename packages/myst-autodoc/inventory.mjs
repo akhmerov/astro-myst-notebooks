@@ -19,7 +19,8 @@ export async function augmentInventory({ site = '_build/site', destinations = []
   };
   // All entries, including generic document targets, must work below a URL prefix.
   for (const entries of Object.values(inventory.data)) for (const entry of Object.values(entries)) {
-    entry.location = relativeUrl(entry.location) || './';
+    const location = relativeUrl(entry.location);
+    entry.location = location.startsWith('#') ? './' + location : location || './';
   }
   const symbols = new Map();
   const files = [...new Set(xrefs.references.map(ref => ref.data).filter(Boolean))];
@@ -33,7 +34,7 @@ export async function augmentInventory({ site = '_build/site', destinations = []
         if (obj.version !== 1) throw new Error('Unsupported Python object metadata');
         const ref = xrefs.references.find(ref => ref.data === data && ref.identifier === node.identifier);
         if (!ref || !node.html_id) throw new Error(`Missing resolved target for ${obj.name}`);
-        const location = `${relativeUrl(ref.url)}#${node.html_id}`;
+        const location = `${relativeUrl(ref.url) || './'}#${node.html_id}`;
         for (const name of obj.aliases) {
           const entry = { name, type: `py:${obj.kind}`, location, display: name };
           if (symbols.has(name) && symbols.get(name).location !== location) throw new Error(`Ambiguous Python target: ${name}`);

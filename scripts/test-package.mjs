@@ -118,7 +118,7 @@ const packageRoot = join(root, 'docs/node_modules/astro-myst-notebooks');
 const exportTargets = value => typeof value === 'string' ? [value] : Object.values(value).flatMap(exportTargets);
 for (const path of [...exportTargets(installed.exports), ...Object.values(installed.bin),
   'LICENSE', 'npm-shrinkwrap.json', 'dist/execute.py', 'dist/environment-contract.json',
-  'dist/notebooks/style.css', 'dist/engine/autodoc/extract.py', 'dist/engine/autodoc/index.mjs', 'dist/notebooks/browser/LICENSES.txt',
+  'dist/notebooks/style.css', 'dist/notebooks/pack-mounts.py', 'dist/engine/autodoc/extract.py', 'dist/engine/autodoc/index.mjs', 'dist/notebooks/browser/LICENSES.txt',
   'dist/notebooks/browser/DEPENDENCIES.json', 'dist/DEPENDENCY-PATCHES.json']) {
   await access(join(packageRoot, path));
 }
@@ -133,9 +133,21 @@ run('pixi',['run','-e','docs','--dry-run','docs-dev']);
 run('pixi',['run','-e','docs','--dry-run','docs-dev','51559']);
 // Rebuild under a prefix and opt in to the live runtime for the browser gate.
 await rename(environmentPath + '.optional', environmentPath);
-const interactive = values.browser ? '{}' : 'false';
+const helper = join(root, 'docs/mounted-helper.py');
+const interactive = values.browser
+  ? `{ mounts: [{ source: new URL('./mounted-helper.py', import.meta.url), target: '/helpers' }] }`
+  : 'false';
+if (values.browser) await writeFile(helper, 'VALUE = 42\n');
 await writeFile(configPath, config.replace('notebooks({', `notebooks({ interactive: ${interactive}, presentation: { input: 'remove' },`));
-run('pixi',['run','-e','docs','npm','--prefix','docs','run','build','--','--base','/manual/']);
+const buildPrefixed = () => run('pixi',['run','-e','docs','npm','--prefix','docs','run','build','--','--base','/manual/']);
+buildPrefixed();
+if (values.browser) {
+  const [originalVersion] = await readdir(thebe);
+  await writeFile(helper, 'VALUE = 43\n');
+  buildPrefixed();
+  const [updatedVersion] = await readdir(thebe);
+  assert.notEqual(updatedVersion, originalVersion, 'editing a mount must give browser assets a new URL');
+}
 const prefixed = await readFile(join(root,'docs/dist/index.html'),'utf8');
 assert.match(prefixed,/\/manual\/_astro\//);
 assert.match(prefixed, /class="jupyter-static-input"><\/div>/);

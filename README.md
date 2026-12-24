@@ -20,14 +20,12 @@ tracks `main` and may describe a different version.
 
 ## Quick start
 
-You need [Node.js](https://nodejs.org/) 22.12 or newer and
+You need [Node.js](https://nodejs.org/) 22.12+ on the 22.x line, or Node.js 24+, and
 [Pixi](https://pixi.sh/), which manages the Python and build tools.
-Download `astro-myst-notebooks-0.5.0-alpha.0.tgz` from the [GitHub prerelease](https://github.com/akhmerov/astro-myst-notebooks/releases/tag/v0.5.0-alpha.0).
-From a checkout, you can also build the archive with `pixi run pack`.
 Run the following from the root of the project you want to document:
 
 ```sh
-archive=/absolute/path/to/astro-myst-notebooks-0.5.0-alpha.0.tgz
+archive=https://github.com/akhmerov/astro-myst-notebooks/releases/download/v0.5.0-alpha.0/astro-myst-notebooks-0.5.0-alpha.0.tgz
 npm exec --yes --package="$archive" -- astro-myst-notebooks init --package "$archive"
 pixi run -e docs docs-dev
 ```
@@ -44,9 +42,10 @@ Use `--api mypackage` to include Python API documentation, or
 `--dir site --pixi-environment site` to choose different directory and environment
 names. `--dry-run` lists the intended changes without writing them.
 
-Commit the generated configuration and lockfiles. Keep the local archive
-available for later installs: the npm lockfile records its location and integrity.
-Use the compiled `.tgz`, rather than a Git dependency or source archive.
+Commit the generated configuration and lockfiles. The GitHub archive URL
+lets other machines install from the same lockfile. To try a local build, run
+`pixi run pack` in the package checkout and set `archive` to the absolute path
+of the resulting `.tgz`. Keep that file available for later installs.
 Continue with [Set up a site](docs/src/content/docs/setup.md).
 
 ## What runs where

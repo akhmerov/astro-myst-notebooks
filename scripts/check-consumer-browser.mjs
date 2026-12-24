@@ -22,6 +22,11 @@ try {
   await page.getByRole('button',{name:'Run all',exact:true}).click();
   await page.getByRole('status').filter({hasText:'All cells completed.'}).waitFor({timeout:60000});
   assert.match(await notebook.locator('.jupyter-live-output').textContent(),/Hello from Jupyter/);
+  await notebook.locator('.CodeMirror').first().evaluate(element => {
+    element.CodeMirror.setValue("from pathlib import Path\nexec(Path('/helpers/mounted-helper.py').read_text())\nprint(f'Updated helper: {VALUE}')");
+  });
+  await page.getByRole('button',{name:'Run all',exact:true}).click();
+  await notebook.locator('.jupyter-live-output').filter({ hasText: 'Updated helper: 43' }).waitFor({ timeout: 60000 });
   // Interrupting an infinite cell tests worker termination, rather than merely disposing a connection.
   await notebook.locator('.CodeMirror').first().evaluate(element=>element.CodeMirror.setValue('while True: pass'));
   await page.getByRole('button',{name:'Run all',exact:true}).click();
@@ -43,11 +48,22 @@ try {
   assert.equal(equation.position, 'absolute', 'equation numbering must use the installed KaTeX stylesheet');
   assert.ok(Number.isFinite(equation.formulaRight), 'equation formula must have measurable bounds');
   assert.ok(equation.tagLeft > equation.formulaRight + 8, 'equation number must be separate from the formula');
+  const inlineDisplay = await page.locator('.jupyter-output.jupyter-inline').evaluate(element => getComputedStyle(element).display);
+  assert.equal(inlineDisplay, 'inline', 'inline notebook output must use the installed notebook stylesheet');
   const plot = page.locator('[data-plotly][data-rendered="true"]');
   await plot.waitFor();
   assert.equal((await plot.locator('.main-svg').first().boundingBox()).height, 280);
   assert.ok((await plot.locator('svg.ytitle-math').boundingBox()).height > 10);
   assert.ok(await plot.locator('svg.ytitle-math path').count() > 0, 'packaged Plotly must typeset math locally');
+  await page.goto(`http://127.0.0.1:${port}${base}citations/`);
+  await page.waitForFunction(() => window.mystSourceMap);
+  const citation = await page.locator('.citation-group').evaluate(element => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return window.mystSourceMap.resolve(range);
+  });
+  assert.equal(citation.complete, true, 'nested citation markers must not duplicate selected text');
+  assert.equal(citation.ranges.map(part => part.text).join(''), citation.text);
   assert.deepEqual(errors,[]);
   console.log(`Packed consumer browser execution and infinite-loop reset passed at ${base}`);
 } finally {await browser?.close();await server.stop();}

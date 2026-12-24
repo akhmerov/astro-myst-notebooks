@@ -109,7 +109,7 @@ export function attachOrigins(tree, source, path, root, fullSource = source, opt
     const ast = parseMarkdown(text);
     function walk(node, context) {
       if (node.position && (lexicalTypes.includes(node.type) || node.type === 'inlineMath')) {
-        const entry = { type: node.type, value: node.value, start: offset + node.position.start.offset,
+        const entry = { type: node.type, value: node.value.replace(/\r\n/g, '\n'), start: offset + node.position.start.offset,
           end: offset + node.position.end.offset, context: context.join('/'), role };
         if (node.type === 'inlineMath') {
           const rendered = simplifyMath(node.value);
@@ -126,7 +126,17 @@ export function attachOrigins(tree, source, path, root, fullSource = source, opt
   // The public MyST tokenizer retains directive body starts before expansion.
   const raw = tokensToMyst(source, createTokenizer({ extensions: { smartquotes: false } }).parse(source, {}));
   const bodies = new Map();
+  const titles = new Map();
   visit(raw, 'mystDirective', node => {
+    const line = node.position?.start.line;
+    const lineStart = starts[line - 1];
+    const opening = source.slice(lineStart, starts[line] ?? source.length);
+    const fence = /^[ \t]*(?:`{3,}|~{3,}|:{3,})\{[^}]+\}[ \t]*/.exec(opening);
+    if (fence && typeof node.args === 'string' && node.args && opening.slice(fence[0].length).trimEnd() === node.args) {
+      const start = lineStart + fence[0].length;
+      titles.set(line, { start, end: start + node.args.length });
+      if (!fence[0].trimStart().startsWith(':')) collect(node.args, start);
+    }
     const body = node.children?.find(child => child.type === 'mystDirectiveBody');
     if (!body?.position) return;
     const start = starts[body.position.start.line - 1];
@@ -200,8 +210,12 @@ export function attachOrigins(tree, source, path, root, fullSource = source, opt
         end: starts[Math.max(node.position.start.line, node.position.end.line)] ?? source.length };
     }
     if (node.type === 'mystDirective') directiveBody = bodies.get(`${node.position?.start.line}:${node.name}`);
+    if (['admonitionTitle', 'summary', 'caption', 'cardTitle'].includes(node.type)) {
+      const firstPosition = node.children?.find(child => child.position)?.position;
+      bounds = titles.get(firstPosition?.start.line) ?? bounds;
+    }
     let mapped = origin(bounds.start, bounds.end);
-    if (node.type === 'span' && node.position && node.children?.some(child => !child.position)) {
+    if (node.type === 'span' && node.children?.some(child => !child.position)) {
       const key = JSON.stringify([context.join('/'), JSON.stringify(mathShape(node))]);
       const entries = within(structured.get(key), enclosing.start, enclosing.end);
       const first = entries.next().value;
@@ -323,15 +337,18 @@ export function markdownRangeContains(source, value, type = 'text', range, snaps
       snapshot.markdown = indexEntries(entries, entry => entry.type);
     }
     for (const entry of within(snapshot.markdown.get(type), range.start, range.end)) {
-      if (entry.simplified ? entry.value === value : entry.value.includes(value)) return true;
+      if (entry.simplified ? entry.value === value : entry.value.replace(/\r\n/g, '\n').includes(value)) return true;
     }
     source = source.slice(range.start, range.end);
   }
-  // A range may begin halfway through an inline paragraph. The sentinel keeps
-  // its leading whitespace from being mistaken for block indentation.
-  const tree = parseMarkdown('\uFFFC' + source);
+  // The range can start and end inside an inline paragraph. Sentinels keep
+  // boundary whitespace from becoming block indentation or being trimmed.
+  const tree = parseMarkdown('\uFFFC' + source + '\uFFFC');
   let matched = false;
-  visit(tree, type, node => { if (typeof node.value === 'string' && node.value.replace(/^\uFFFC/, '').includes(value)) matched = true; });
+  visit(tree, type, node => {
+    if (typeof node.value === 'string' &&
+        node.value.replace(/^\uFFFC|\uFFFC$/g, '').replace(/\r\n/g, '\n').includes(value)) matched = true;
+  });
   if (!matched && type === 'text') visit(tree, 'inlineMath', node => {
     visit(simplifyMath(node.value), 'text', leaf => { if (leaf.value === value) matched = true; });
   });

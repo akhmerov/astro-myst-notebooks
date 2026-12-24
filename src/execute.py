@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import signal
 import sys
 import threading
@@ -110,12 +111,25 @@ def environment(request):
     if pixi := request.get("pixi"):
         manifest = tomllib.loads(Path(pixi["manifest"]).read_text())
         config = manifest.get("tool", {}).get("pixi", manifest)
-        requirements = config["feature"][pixi["feature"]]["dependencies"]
+        feature = config.get("feature", {}).get(pixi["feature"], {})
+        requirements = {**config.get("dependencies", {}), **feature.get("dependencies", {})}
         for name, installed in versions.items():
+            if name not in requirements:
+                raise RuntimeError(f"No Pixi dependency requirement for {name} in feature {pixi['feature']}")
             spec = requirements[name]
             if isinstance(spec, dict):
-                spec = spec["version"]
-            if installed not in SpecifierSet(spec):
+                spec = spec.get("version", "*")
+            clauses = []
+            for clause in spec.split(","):
+                clause = clause.strip()
+                if clause == "*":
+                    continue
+                if re.match(r"[0-9]", clause):
+                    clause = "==" + clause
+                elif clause.startswith("=") and not clause.startswith("=="):
+                    clause = "=" + clause
+                clauses.append(clause)
+            if installed not in SpecifierSet(",".join(clauses)):
                 raise RuntimeError(
                     f"{name} {installed} does not satisfy Pixi requirement {spec}; "
                     "run the docs task in the configured Pixi environment"

@@ -66,17 +66,23 @@ function codeOrigins(tree, source, path, root, snapshot, sourceOffset) {
     if (!node.executable) return;
     const body = bodies[next++];
     if (!body || typeof body.start !== 'number' || !body.value.includes(node.value)) throw new Error(`Executable code cannot be mapped to its authored cell: ${path}`);
-    const start = sourceOffset + body.start + body.value.indexOf(node.value);
-    if (fullSource.slice(start, start + node.value.length) !== node.value) throw new Error(`Executable source differs from its authored cell: ${path}`);
+    const bodyOffset = body.value.indexOf(node.value);
+    const before = body.value.slice(0, bodyOffset).split('\n');
+    const firstLine = point(sourceOffset + body.start).line - 1 + before.length - 1;
+    const start = snapshot.starts[firstLine] + before.at(-1).length;
     const identity = node.data?.origin ?? { version: 1, file: relative(root, path).replaceAll('\\', '/'),
       digest: snapshot.digest, encoding: 'utf-16', ...(path.endsWith('.ipynb') ? { representation: 'myst' } : {}) };
-    const origin = (start, end) => ({ ...identity, start, end, kind: 'exact',
+    const origin = (start, end, kind = 'exact') => ({ ...identity, start, end, kind,
       position: { start: point(start), end: point(end) } });
-    let offset = start;
-    const lines = node.value.split('\n').map(line => {
-      const mapped = origin(offset, offset + line.length); offset += line.length + 1; return mapped;
+    const lines = node.value.split('\n').map((line, index) => {
+      const offset = index ? snapshot.starts[firstLine + index] : start;
+      if (fullSource.slice(offset, offset + line.length) !== line) throw new Error(`Executable source differs from its authored cell: ${path}`);
+      return origin(offset, offset + line.length);
     });
-    node.data = { ...node.data, origin: { ...origin(start, start + node.value.length), lines } };
+    const end = lines.at(-1).end;
+    const authored = fullSource.slice(start, end);
+    if (authored.replace(/\r\n/g, '\n') !== node.value) throw new Error(`Executable source differs from its authored cell: ${path}`);
+    node.data = { ...node.data, origin: { ...origin(start, end, authored === node.value ? 'exact' : 'range'), lines } };
   });
 }
 

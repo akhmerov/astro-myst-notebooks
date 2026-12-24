@@ -27,7 +27,7 @@ export function mystLoader(options: EngineLoaderOptions = {}): Loader {
       const routes = engine.routes;
       const entries = [];
       for (const { id: originalId, file, page, frontmatter } of pages) {
-        const override = options.sources?.[relative(engine.source, file)];
+        const override = options.sources?.[relative(engine.source, file).split(sep).join('/')];
         const id = override?.id ?? originalId;
         const rendered = await renderPage({ ...page, location: relative(fileURLToPath(engine.options.execution?.cwd ?? context.config.root), file) }, { root: fileURLToPath(engine.options.execution?.cwd ?? context.config.root),
           base: context.config.base, interactive: Boolean(engine.options.interactive),
@@ -38,7 +38,7 @@ export function mystLoader(options: EngineLoaderOptions = {}): Loader {
           readAsset: async (path: string) => {
             const candidate = resolve(engine.site, 'public', path.replace(/^\//, ''));
             const root = resolve(engine.site, 'public');
-            if (!candidate.startsWith(root + '/')) throw new Error('Invalid MyST asset path');
+            if (!candidate.startsWith(root + sep)) throw new Error('Invalid MyST asset path');
             return readFile(candidate);
           },
         });

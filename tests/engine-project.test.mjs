@@ -34,7 +34,7 @@ test('the public compiler resolves includes, glossary, CSV, custom routes and as
   await mkdir(join(root, '_parts'));
   await writeFile(join(root, '_parts', 'image.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>');
   await writeFile(join(root, '_parts', 'part.md'), 'Included **phrase** with α and 🧪.\n\n![Included image](image.svg)\n\n[Destination](../other.md#result)\n');
-  await writeFile(join(root, 'index.md'), `---\ntitle: Home\n---\n\n\`\`\`{include} _parts/part.md\n\`\`\`\n\nSee {term}\`Kernel\`.\n\n\`\`\`{csv-table}\n:header-rows: 1\n\nName,Value\n"left, right","a ""quote"""\n\`\`\`\n`);
+  await writeFile(join(root, 'index.md'), `---\ntitle: Home\n---\n\n(listing)=\n\`\`\`{code-block} python\nprint(42)\n\`\`\`\n\n\`\`\`{include} _parts/part.md\n\`\`\`\n\nSee {term}\`Kernel\`.\n\n\`\`\`{csv-table}\n:header-rows: 1\n\nName,Value\n"left, right","a ""quote"""\n\`\`\`\n`);
   await writeFile(join(root, 'other.md'), '---\ntitle: Destination\n---\n\n(result)=\n## Result\n\n```{glossary}\nKernel\n: A Python execution process.\n```\n');
   await writeFile(join(root, 'myst.yml'), 'version: 1\nproject:\n  toc:\n    - file: index.md\n    - file: other.md\n');
   engine.sourceOverrides = { 'other.md': { id: 'guide/custom', title: 'Custom title' } };
@@ -56,6 +56,7 @@ test('the public compiler resolves includes, glossary, CSV, custom routes and as
   assert.match(html, /href="\/manual\/guide\/custom\/#term-kernel"/);
   assert.match(html, /left, right/);
   assert.match(html, /a "quote"/);
+  assert.match(html, /<div id="listing"><div class="expressive-code">/);
   const image = nodes(fromHtml(html), 'element').find(node => node.tagName === 'img');
   assert.ok(image.properties.src.startsWith('/manual/'));
   const asset = image.properties.src.slice('/manual/'.length);
@@ -69,6 +70,7 @@ test('the public compiler resolves includes, glossary, CSV, custom routes and as
   assert.equal(inventory.data['std:doc']['guide/custom'].location, 'guide/custom/');
   assert.equal(inventory.data['std:doc']['guide/custom'].display, 'Custom title');
   assert.equal(inventory.data['std:doc'].index.location, './');
+  assert.equal(inventory.data['std:label'].listing.location, './#listing');
   const xrefs = JSON.parse(await readFile(join(output, 'myst.xref.json'), 'utf8'));
   const target = xrefs.references.find(ref => ref.identifier === 'result');
   assert.equal(new URL('https://example.org/manual' + target.url).pathname, '/manual/guide/custom/');
@@ -97,8 +99,8 @@ test('generated API document names and their relative locations follow Astro rou
   engine.base = '/api/';
   engine.trailingSlash = 'never';
   engine.options.api = { modules: ['geometry'], searchPaths: [root] };
-  await writeFile(join(root, 'index.md'), '# Home\n');
-  await writeFile(join(root, 'geometry.py'), '"""Geometry helpers."""\n\ndef area():\n    """Return an area."""\n    return 1\n');
+  await writeFile(join(root, 'index.md'), '# Home\n\n```{autodoc} geometry.perimeter\n```\n');
+  await writeFile(join(root, 'geometry.py'), '"""Geometry helpers."""\n\ndef area():\n    """Return an area."""\n    return 1\n\ndef perimeter():\n    """Return a perimeter."""\n    return 4\n');
   await buildEngine(engine);
   const output = join(root, 'dist');
   await publishEngine(engine, output);
@@ -108,6 +110,7 @@ test('generated API document names and their relative locations follow Astro rou
   assert.deepEqual(Object.keys(docs).sort(), ['api/geometry', 'api/geometry/area', 'index']);
   assert.equal(docs['api/geometry/area'].location, 'api/geometry/area');
   assert.match(inventory.data['py:function']['geometry.area'].location, /^api\/geometry\/area#/);
+  assert.match(inventory.data['py:function']['geometry.perimeter'].location, /^\.\/#py-/);
 }));
 
 test('links in includes keep fragments and can target repository files without publishing copies', () => fixture(async (root, engine) => {
@@ -119,13 +122,13 @@ test('links in includes keep fragments and can target repository files without p
   await writeFile(join(root, '_data', 'download.md'), '# Downloadable source\n');
   await writeFile(join(root, '_notes', 'one.md'), '[Note](two.md#section) and [Heading](two.md#a--heading) and [Data](../_data/table%20file.tsv#L1) and [Directory](../_data/).\n\nSee {download}`source <../_data/download.md>`.\n');
   await writeFile(join(root, '_notes', 'two.md'), '(section)=\n## Section\n\n## A — heading\n');
-  await writeFile(join(root, 'index.md'), '# Home\n\n[Home](/) [Guide](/guide/) [Relative](guide/)\n\n```{include} _notes/one.md\n```\n');
+  await writeFile(join(root, 'index.md'), '# Home\n\n[Home](/) [Guide](/guide/) [Relative](guide/) [Host](target.md#section)\n\n```{include} _notes/one.md\n```\n');
   await writeFile(join(root, 'target.md'), '---\nslug: some/note\n---\n\n# Target\n\n```{include} _notes/two.md\n```\n');
   engine.options.myst.repositoryLinks = { root: pathToFileURL(root + '/'),
     files: 'https://example.org/blob/rev/', directories: 'https://example.org/tree/rev' };
   const pages = await enginePages(engine);
   const html = await render(engine, pages.find(entry => entry.id === '').page);
-  assert.match(html, /href="\/manual\/some\/note\/#section"/);
+  assert.equal((html.match(/href="\/manual\/some\/note\/#section"/g) ?? []).length, 2);
   assert.match(html, /href="\/manual\/some\/note\/#a-heading"/);
   assert.match(html, /https:\/\/example.org\/blob\/rev\/_data\/table%20file.tsv#L1/);
   assert.match(html, /https:\/\/example.org\/tree\/rev\/_data/);
@@ -153,6 +156,29 @@ test('project-wide DOI opt-out preserves ordinary DOI hyperlinks', () => fixture
   assert.equal(link.url, 'https://doi.org/10.1112/jtopol/jtm001');
   assert.equal(link.protocol, undefined);
   assert.match(await render(engine, page), /href="https:\/\/doi.org\/10\.1112\/jtopol\/jtm001"/);
+}));
+
+test('ordinary MyST markup renders and keeps CRLF source offsets', () => fixture(async (root, engine) => {
+  const source = [
+    '# Home', '', '## Scale $10^{-3}$ m', '',
+    'Prose first line', 'continues with $10^{-4}$ and {smallcaps}`Word` and {u}`underlined`.',
+    '', '- A list item with $10^{-5}$.', '', '| a | b |', '|:---|---:|', '| $10^{-6}$ | second |',
+    '', ':::{table} Caption $10^{-7}$', '| a |', '|---|', '| item |', ':::',
+    '', '```{admonition} A *formatted* R&amp;D title $\\pm$', 'Body.', '```',
+    '', '<div class="custom">HTML content</div>',
+    '', '```{code-cell} python', 'x = 2', 'print(x)', '```', '',
+  ].join('\r\n');
+  await writeFile(join(root, 'index.md'), source);
+  const [{ page }] = await enginePages(engine);
+  const html = await render(engine, page);
+  assert.match(html, /<p>[^]*?<span><span[^>]*>10<\/span><sup/);
+  assert.match(html, /font-variant:\s*small-caps/);
+  assert.match(html, /<u>[^]*?underlined<\/span><\/u>/);
+  assert.match(html, /<thead><tr><th style="text-align: left">.*?<th style="text-align: right">/);
+  assert.match(html, /<div class="custom">[^]*?HTML content/);
+  const code = nodes(page.mdast, 'code').find(node => node.executable);
+  assert.equal(code.data.origin.kind, 'range');
+  assert.deepEqual(code.data.origin.lines.map(line => source.slice(line.start, line.end)), ['x = 2', 'print(x)']);
 }));
 
 test('trusted SVG stays inline and simplified math has inexact authored provenance', () => fixture(async (root, engine) => {

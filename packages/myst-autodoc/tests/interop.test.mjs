@@ -81,9 +81,10 @@ site:
     // Every published Python destination has a real target in resolved content.
     for (const [kind, entries] of Object.entries(inv.data).filter(([kind]) => kind.startsWith('py:'))) {
       for (const entry of Object.values(entries)) {
-        const [slug, id] = entry.location.split('#');
-        const target = JSON.parse(await readFile(join(site, `content/${slug || 'index'}.json`), 'utf8'));
-        assert.ok(nodes(target.mdast).some(node => node.html_id === id), `${kind}: ${entry.location}`);
+        const url = new URL(entry.location, 'https://example.test/preview/objects.inv');
+        const slug = url.pathname.slice('/preview/'.length).replace(/\/$/, '') || 'index';
+        const target = JSON.parse(await readFile(join(site, `content/${slug}.json`), 'utf8'));
+        assert.ok(nodes(target.mdast).some(node => node.html_id === url.hash.slice(1)), `${kind}: ${entry.location}`);
       }
     }
   });
@@ -242,8 +243,8 @@ site:
     assert.ok(nodes(page.mdast).some(node => node.type === 'crossReference' && node.resolved && node.identifier === target.identifier));
     const inventory = new Inventory({ path: join(consumer, '_build/site/objects.inv') });
     await inventory.load();
-    assert.equal(inventory.data['py:property']['extension.Widget.dynamic'].location, `#${target.html_id}`);
-    assert.equal(inventory.data['py:property']['extension.dynamic'].location, `#${target.html_id}`);
+    assert.equal(inventory.data['py:property']['extension.Widget.dynamic'].location, `./#${target.html_id}`);
+    assert.equal(inventory.data['py:property']['extension.dynamic'].location, `./#${target.html_id}`);
 
     // Metadata augments inventories; it does not add external objects to the
     // Griffe model consulted by this plugin's typed Python role resolver.
