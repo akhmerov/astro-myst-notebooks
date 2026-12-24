@@ -12,6 +12,7 @@ import { once } from 'node:events';
 import { Inventory } from 'intersphinx';
 import { registerEngine, buildEngine, enginePages, publishEngine } from '../dist/engine/project.mjs';
 import { renderPage } from '../dist/engine/render.mjs';
+import { finalizeOrigins } from '../dist/engine/provenance.mjs';
 
 async function fixture(callback) {
   const directory = await mkdtemp(join(tmpdir(), 'astro-engine-project-'));
@@ -158,6 +159,56 @@ test('project-wide DOI opt-out preserves ordinary DOI hyperlinks', () => fixture
   assert.match(await render(engine, page), /href="https:\/\/doi.org\/10\.1112\/jtopol\/jtm001"/);
 }));
 
+test('a role in a GFM table keeps each neighboring cell tied to its own source', () => fixture(async (root, engine) => {
+  const source = [
+    '# Home', '', 'A matching phrase, outside the table.', '', '(target)=', '```{math}', 'x^2', '```', '',
+    '| Quantity | Reference | Later cell |', '|---|---|---|',
+    '| A matching phrase, $x^2$ | {eq}`target` | A matching phrase, $x^2$ |',
+    '| second | plain | last |', '',
+  ].join('\n');
+  await writeFile(join(root, 'index.md'), source);
+  const [{ page }] = await enginePages(engine);
+  const [, row] = nodes(page.mdast, 'tableRow');
+  const phrases = [row.children[0], row.children[2]].map(cell =>
+    nodes(cell, 'text').find(node => node.value === 'A matching phrase, '));
+  const offsets = phrases.map(node => {
+    const origin = node.data.origin;
+    assert.equal(origin.kind, 'exact');
+    assert.equal(origin.position.start.line, 12);
+    assert.equal(source.slice(origin.start, origin.end), 'A matching phrase, ');
+    return origin.start;
+  });
+  assert.ok(offsets[0] < offsets[1]);
+  assert.match(await render(engine, page, { sourceMaps: false }), /href="#target"/);
+}));
+
+test('range proof handles combined list continuation indentation and smart punctuation', () => fixture(async (root, engine) => {
+  const source = [
+    '# Home', '', '- **Conjugate variables.** Direction and impact parameter do not commute,',
+    '  $[\\hat b,\\theta]=i/k_F$. The rays form a phase space in which $1/k_F$',
+    "  replaces Planck's constant.", '',
+  ].join('\n');
+  await writeFile(join(root, 'index.md'), source);
+  const [{ page }] = await enginePages(engine);
+  const leaf = nodes(page.mdast, 'text').find(node => node.value.includes("Planck's constant."));
+  assert.equal(leaf.data.origin.kind, 'range');
+  leaf.value = '\nreplaces Planck‘s constant.';
+  await assert.rejects(finalizeOrigins(page.mdast, { root }), /Source provenance range does not contain rendered text/);
+  leaf.value = '\nreplaces Planck’s constant.';
+  await finalizeOrigins(page.mdast, { root });
+  assert.equal(leaf.data.origin.transformation, 'markdown');
+  leaf.value = '\nreplaces Planck’s conjecture.';
+  await assert.rejects(finalizeOrigins(page.mdast, { root }), /Source provenance range does not contain rendered text/);
+}));
+
+test('unresolved citations identify the included source and line', () => fixture(async (root, engine) => {
+  await mkdir(join(root, '_parts'));
+  await writeFile(join(root, 'index.md'), '# Home\n\n```{include} _parts/citation.md\n```\n');
+  await writeFile(join(root, '_parts/citation.md'), 'An included paragraph.\n\nSee {cite:p}`unlisted`.\n');
+  const [{ page }] = await enginePages(engine);
+  await assert.rejects(render(engine, page), /Unresolved MyST citation: unlisted at _parts\/citation.md:3/);
+}));
+
 test('ordinary MyST markup renders and keeps CRLF source offsets', () => fixture(async (root, engine) => {
   const source = [
     '# Home', '', '## Scale $10^{-3}$ m', '',
@@ -184,7 +235,7 @@ test('ordinary MyST markup renders and keeps CRLF source offsets', () => fixture
 test('trusted SVG stays inline and simplified math has inexact authored provenance', () => fixture(async (root, engine) => {
   const source = [
     '# Title', '', 'The sign is $\\pm$, the angle is $^{\\circ}$, and the number is $2.50$.',
-    '', 'The powers and indices are $2^3$ and $4_{-5}$.', '',
+    '', 'The powers and indices are $2^3$ and $4_{-5}$. A negative value is $-0.878$.', '',
     'Repeated powers $6^7$ and', '$6^7$.', '', 'One formula on', 'a continuation $8^9$.', '', '```{raw-html}',
     '<figure class="theme-figure"><svg viewBox="0 0 20 20"><path class="theme-line" d="M0 0h10"/></svg></figure>',
     '```', '', '```{csv-table}', '', 'price,$5.75$', '```', '',
@@ -210,6 +261,8 @@ test('trusted SVG stays inline and simplified math has inexact authored provenan
     assert.equal(source.slice(origin.start, origin.end), 'Repeated powers $6^7$ and\n$6^7$.\n');
   }
   const html = await render(engine, page);
+  assert.match(html, /−5<\/span><\/sub>/);
+  assert.match(html, />−0\.878<\/span>/);
   assert.equal(nodes(page.mdast, 'text').find(node => node.value === '5.75').data.origin.transformation, 'csv');
   assert.match(html, /<figure class="theme-figure"><svg viewBox="0 0 20 20"><path class="theme-line"/);
 }));

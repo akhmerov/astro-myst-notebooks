@@ -44,7 +44,7 @@ invalidate them. See [execution settings](reference.md#native-execution).
 
 ## Project status
 
-This documentation describes **0.5.0-beta.0**. APIs and behavior may change
+This documentation describes **0.5.0-beta.1**. APIs and behavior may change
 before 0.5.0.
 
 MyST owns document semantics; the Astro adapter supports a defined set of

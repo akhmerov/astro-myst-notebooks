@@ -102,7 +102,11 @@ function adaptCitations(tree, references, file) {
   visit(tree, 'cite', node => {
     const label = node.label ?? node.identifier;
     const entry = bibliography?.data?.[label];
-    if (node.error || !entry || !node.children?.length) file.fail(`Unresolved MyST citation: ${label}`);
+    if (node.error || !entry || !node.children?.length) {
+      const origin = node.data?.origin;
+      const location = origin ? ` at ${origin.file}:${origin.position.start.line}` : '';
+      file.fail(`Unresolved MyST citation: ${label}${location}`, origin?.position ?? node.position);
+    }
     cited.add(label);
     node.type = 'resolvedCitation';
     node.url = `#cite-${encodeURIComponent(label)}`;
@@ -260,6 +264,9 @@ export async function renderPage(page, { root, base = '/', interactive = true, p
   for (const node of inlineOutputs) node.data.hProperties.bundle = await hydrateOutput(node.data.hProperties.bundle, assetReader);
   const sources = new Map();
   await finalizeOrigins(tree, { root, sources });
+  visit(tree, 'text', node => {
+    if (node.data?.astroSimplifiedMath) node.value = node.value.replace(/-(?=\d)/g, '−');
+  });
   await restoreListSpacing(tree, { root, path: file.path });
   const headings = [];
   visit(tree, 'heading', node => { headings.push({ depth: node.depth, slug: node.html_id ?? node.identifier, text: headingText(node) }); });

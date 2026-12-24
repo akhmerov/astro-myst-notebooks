@@ -103,10 +103,19 @@ export function attachOrigins(tree, source, path, root, fullSource = source, opt
   });
   const lexical = [];
   const mathSpans = [];
+  const tables = new Map();
+  const lineOf = offset => lowerBound(starts, offset + 1, value => value);
   const inlineKinds = new Set(['emphasis', 'strong', 'delete', 'link', 'crossReference', 'subscript', 'superscript', 'underline', 'smallcaps', 'span', 'abbreviation', 'keyboard', 'pythonReference']);
   const contextKind = type => type === 'linkReference' ? 'link' : inlineKinds.has(type) ? type : null;
   const collect = (text, offset = 0, context = [], role) => {
     const ast = parseMarkdown(text);
+    visit(ast, 'table', table => {
+      const first = lineOf(offset + table.position.start.offset);
+      const last = lineOf(offset + table.position.end.offset);
+      tables.set(`${first}:${last}`, table.children.map(row => row.children.map(cell => ({
+        start: offset + cell.position.start.offset, end: offset + cell.position.end.offset,
+      }))));
+    });
     function walk(node, context) {
       if (node.position && (lexicalTypes.includes(node.type) || node.type === 'inlineMath')) {
         const entry = { type: node.type, value: node.value.replace(/\r\n/g, '\n'), start: offset + node.position.start.offset,
@@ -200,14 +209,28 @@ export function attachOrigins(tree, source, path, root, fullSource = source, opt
   const candidates = indexEntries(lexical, entry => keyOf(entry.type, entry.context, entry.value));
   const structured = indexEntries(mathSpans, entry => JSON.stringify([entry.context, entry.shape]));
   const used = new Set();
-  function walk(node, bounds = { start: 0, end: source.length }, directiveBody, context = []) {
+  const authoredCells = new WeakMap();
+  function walk(node, bounds = { start: 0, end: source.length }, directiveBody, context = [], insideCell = false) {
     const enclosing = bounds;
-    if (node.position && !['text', 'emphasis', 'strong', 'link', 'inlineCode'].includes(node.type)) {
+    const cell = authoredCells.get(node);
+    if (cell) bounds = cell;
+    else if (!insideCell && node.position && !['text', 'emphasis', 'strong', 'link', 'inlineCode'].includes(node.type)) {
       bounds = { start: starts[node.position.start.line - 1] ?? bounds.start,
         // Some MyST-generated definition terms report an end line before the
         // start line. Bound lookup to the actual start line instead; lexical
         // source equality still decides whether any text can be exact.
         end: starts[Math.max(node.position.start.line, node.position.end.line)] ?? source.length };
+    }
+    if (node.type === 'table' && node.position) {
+      // MyST resets the positions of cells following a role. GFM retains
+      // reliable row and cell offsets, including when cells repeat text.
+      const rows = tables.get(`${node.position.start.line}:${node.position.end.line}`);
+      if (rows?.length === node.children.length) {
+        node.children.forEach((row, index) => {
+          if (row.children.length !== rows[index].length) return;
+          row.children.forEach((entry, column) => authoredCells.set(entry, rows[index][column]));
+        });
+      }
     }
     if (node.type === 'mystDirective') directiveBody = bodies.get(`${node.position?.start.line}:${node.name}`);
     if (['admonitionTitle', 'summary', 'caption', 'cardTitle'].includes(node.type)) {
@@ -222,7 +245,7 @@ export function attachOrigins(tree, source, path, root, fullSource = source, opt
       if (first) {
         // MyST gives each simplification the first line of its paragraph.
         mapped = entries.next().done ? origin(first.start, first.end) : origin(enclosing.start, enclosing.end);
-        visit(node, child => { child.data = { ...child.data, origin: { ...mapped, transformation: 'markdown' } }; });
+        visit(node, child => { child.data = { ...child.data, astroSimplifiedMath: true, origin: { ...mapped, transformation: 'markdown' } }; });
         return;
       }
     }
@@ -239,7 +262,7 @@ export function attachOrigins(tree, source, path, root, fullSource = source, opt
       if (entry) {
         used.add(entry);
         if (entry.simplified) {
-          node.data = { ...node.data, origin: { ...origin(entry.start, entry.end), transformation: 'markdown' } };
+          node.data = { ...node.data, astroSimplifiedMath: true, origin: { ...origin(entry.start, entry.end), transformation: 'markdown' } };
           return;
         }
         if (options.restoreTypography) node.value = entry.value;
@@ -266,7 +289,7 @@ export function attachOrigins(tree, source, path, root, fullSource = source, opt
     }
     node.data = { ...node.data, origin: mapped };
     const kind = contextKind(node.type);
-    for (const child of node.children ?? []) walk(child, bounds, directiveBody, kind ? [...context, kind] : context);
+    for (const child of node.children ?? []) walk(child, bounds, directiveBody, kind ? [...context, kind] : context, insideCell || Boolean(cell));
   }
   walk(tree);
 }
@@ -317,10 +340,24 @@ export function authoredTextEquivalent(left, right) {
   return normalizeTypography(left) === normalizeTypography(right);
 }
 
+let typographyTokenizer;
+
 /** Prove a range against Markdown's lexical text, including escaped characters,
  * entities and continuation indentation. Such a range remains inexact: unlike
  * an exact marker its source bytes are not the DOM text. */
 export function markdownRangeContains(source, value, type = 'text', range, snapshot) {
+  const expected = type === 'text' ? normalizeTypography(value) : '';
+  const includes = raw => {
+    const text = raw.replace(/\r\n/g, '\n');
+    if (text.includes(value)) return true;
+    if (!expected || !normalizeTypography(text).includes(expected)) return false;
+    // Markdown may remove list indentation before MyST applies smart quotes.
+    // Replay the tokenizer's typography on the decoded lexical text.
+    typographyTokenizer ??= createTokenizer({ extensions: { smartquotes: true } });
+    const tokens = typographyTokenizer.parseInline(text, {})[0]?.children;
+    if (tokens?.some(token => !['text', 'softbreak'].includes(token.type))) return false;
+    return tokens?.map(token => token.type === 'softbreak' ? '\n' : token.content).join('').includes(value);
+  };
   if (range) {
     snapshot ??= {};
     if (!snapshot.markdown) {
@@ -337,7 +374,7 @@ export function markdownRangeContains(source, value, type = 'text', range, snaps
       snapshot.markdown = indexEntries(entries, entry => entry.type);
     }
     for (const entry of within(snapshot.markdown.get(type), range.start, range.end)) {
-      if (entry.simplified ? entry.value === value : entry.value.replace(/\r\n/g, '\n').includes(value)) return true;
+      if (entry.simplified ? entry.value === value : includes(entry.value)) return true;
     }
     source = source.slice(range.start, range.end);
   }
@@ -346,8 +383,7 @@ export function markdownRangeContains(source, value, type = 'text', range, snaps
   const tree = parseMarkdown('\uFFFC' + source + '\uFFFC');
   let matched = false;
   visit(tree, type, node => {
-    if (typeof node.value === 'string' &&
-        node.value.replace(/^\uFFFC|\uFFFC$/g, '').replace(/\r\n/g, '\n').includes(value)) matched = true;
+    if (typeof node.value === 'string' && includes(node.value.replace(/^\uFFFC|\uFFFC$/g, ''))) matched = true;
   });
   if (!matched && type === 'text') visit(tree, 'inlineMath', node => {
     visit(simplifyMath(node.value), 'text', leaf => { if (leaf.value === value) matched = true; });
