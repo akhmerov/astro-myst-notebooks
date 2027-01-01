@@ -1,6 +1,11 @@
 ---
 title: Browser execution
 description: Declare an Emscripten-forge environment and run examples in a Xeus browser kernel.
+options:
+  execution:
+    dependencies:
+      - ../../../data/description.txt
+      - ../../../data/measurements/readings.csv
 ---
 
 Set `interactive: {}` in your `notebooks()` options to enable browser execution.

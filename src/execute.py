@@ -234,7 +234,7 @@ def main(request):
     if request.get("operation") not in {"check", "execute"}:
         raise ValueError("Unsupported execution operation")
     versions = environment(request)
-    result = {} if request["operation"] == "check" else execute(request)
+    result = {"python": sys.version} if request["operation"] == "check" else execute(request)
     return {"protocol": CONTRACT["protocol"], "versions": versions, **result}
 
 

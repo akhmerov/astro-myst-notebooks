@@ -334,29 +334,49 @@ export function attachOrigins(tree, source, path, root, fullSource = source, opt
 /** Share provenance identity and UTF-16 line offsets across a rendered page. */
 export function createSourceLocations(root, sources, enabled, page) {
   const index = new Map(), files = [];
-  const markers = [];
+  const markers = new Map();
+  const textValue = node => node?.type === 'text' ? node.value : markers.has(node) ? node.children[0].value : undefined;
   return {
     text(h, node) {
       const text = { type: 'text', value: node.value };
       if (!enabled) return text;
       const origin = node.data?.origin;
-      if (!origin) return h(node, 'span', { 'data-source-generated': 'true' }, [text]);
-      const { file, revision, digest, representation } = origin;
-      if (!index.has(file)) {
+      if (origin && !index.has(origin.file)) {
+        const { file, revision, digest, representation } = origin;
         index.set(file, files.length);
         files.push({ file, revision, digest, representation, lines: sources.get(resolve(root, file)).starts });
       }
-      const flag = (origin.kind === 'range' ? 'r' : '') + (origin.transformation === 'markdown' ? 'm' : origin.transformation === 'csv' ? 'c' : '');
-      const location = `${index.get(file)}:${origin.start}:${origin.end}${flag || origin.authoredRole ? ':' + flag : ''}${origin.authoredRole ? ':' + origin.authoredRole : ''}`;
-      const marker = h(node, 'span', { 'data-source-location': location }, [text]);
-      markers.push(marker);
+      const marker = h(node, 'span', origin ? {} : { 'data-source-generated': 'true' }, [text]);
+      markers.set(marker, origin);
       return marker;
+    },
+    textValue,
+    splitText(node, offset) {
+      const value = textValue(node);
+      if (offset === 0) return [undefined, node];
+      if (offset === value.length) return [node, undefined];
+      const origin = markers.get(node);
+      const part = (from, to) => {
+        const text = { type: 'text', value: value.slice(from, to) };
+        if (node.type === 'text') return text;
+        const marker = { ...node, properties: { ...node.properties }, children: [text] };
+        markers.set(marker, origin?.kind === 'exact'
+          ? { ...origin, start: origin.start + from, end: origin.start + to }
+          : origin);
+        return marker;
+      };
+      markers.delete(node);
+      return [part(0, offset), part(offset, value.length)];
     },
     append(tree) {
       if (!files.length) return;
       const json = JSON.stringify(files);
       const tableId = createHash('sha256').update(page).update('\0').update(json).digest('hex').slice(0, 16);
-      for (const marker of markers) marker.properties['data-source-location'] = tableId + ':' + marker.properties['data-source-location'];
+      for (const [marker, origin] of markers) {
+        if (!origin) continue;
+        const flag = (origin.kind === 'range' ? 'r' : '') + (origin.transformation === 'markdown' ? 'm' : origin.transformation === 'csv' ? 'c' : '');
+        marker.properties['data-source-location'] = `${tableId}:${index.get(origin.file)}:${origin.start}:${origin.end}${flag || origin.authoredRole ? ':' + flag : ''}${origin.authoredRole ? ':' + origin.authoredRole : ''}`;
+      }
       tree.children.push({ type: 'element', tagName: 'template',
         properties: { id: 'myst-source-' + tableId, 'data-myst-source-map': '1' }, children: [],
         content: { type: 'root', children: [{ type: 'text', value: json }] } });

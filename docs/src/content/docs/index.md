@@ -38,13 +38,13 @@ kernel framework used for browser Python. Thebe provides browser editors and
 execution controls. Build and browser environments are independent: a Python
 package installed in Pixi is not automatically available in the browser.
 
-Successful execution results are cached. Prose edits reuse those results;
-changes to executable code, tracked Python inputs, or declared dependencies
-invalidate them. See [execution settings](reference.md#native-execution).
+Declare the files a notebook reads or imports to reuse its results across
+builds. Prose edits can reuse saved results, while changes to executable code
+or declared inputs rerun the notebook. See [execution settings](reference.md#native-execution).
 
 ## Project status
 
-This documentation describes **0.5.0**. Follow the
+This documentation describes **0.6.0**. Follow the
 [migration guide](reference.md#migrate-to-0-5) when upgrading from `0.4.x`.
 
 MyST owns document semantics; the Astro adapter supports a defined set of

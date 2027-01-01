@@ -127,11 +127,11 @@ Set `execute: { skip: true }` in page frontmatter to skip the page's build
 execution. Set `thebe: false` to disable that page's browser controls while
 retaining build execution.
 
-`execute.cache: false` disables reuse of that page's outputs.
-`execute.depends_on_env` lists environment-variable names that affect the
-results. The `skip_execution` alias remains supported; explicit `execute.skip`
-takes precedence. Other `execute` keys fail explicitly. See
-[execution configuration](reference.md#native-execution) for data dependencies.
+`options.execution.dependencies` lists files or directories relative to the notebook.
+They are added to the project's `execution.dependencies`. Declaring either
+list enables reuse of successful outputs across builds. Set
+`execute.cache: false` to run a notebook on every build. See
+[execution configuration](reference.md#native-execution) for environment inputs.
 
 Use `raises-exception` when a cell is expected to raise an error. Its traceback
 is rendered according to output visibility, and later cells continue. Hiding

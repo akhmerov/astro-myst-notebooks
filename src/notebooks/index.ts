@@ -77,8 +77,9 @@ export default function notebooks(options: Options = {}): AstroIntegration {
         }
         const execution = { ...options.execution, cwd: fileURLToPath(options.execution?.cwd ?? config.root) };
         const settings = options.interactive;
-        if (command === 'build' || command === 'dev') await checkEnvironment(execution);
+        const environment = command === 'build' || command === 'dev' ? await checkEnvironment(execution) : undefined;
         const project = registerEngine(config, options, logger);
+        project.executionRuntime = environment && { python: environment.python, packages: environment.versions };
         engine = project;
         injectScript('page-ssr', `import ${JSON.stringify(fileURLToPath(new URL('./style.css', import.meta.url)))}; import ${JSON.stringify(require.resolve('katex/dist/katex.min.css'))};`);
         if (options.sourceMaps !== false) injectScript('page', `import ${JSON.stringify(fileURLToPath(new URL('./source-selection.js', import.meta.url)))};`);

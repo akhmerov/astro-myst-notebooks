@@ -1,7 +1,7 @@
 import { readFile, writeFile, readdir, mkdir, rename, rm, stat } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
+import { createReadStream, readFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
-import { dirname, join, resolve, basename } from 'node:path';
+import { dirname, join, resolve, relative, isAbsolute, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { visit } from 'unist-util-visit';
@@ -9,13 +9,11 @@ import { executeDocument } from '../jupyter.mjs';
 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const ignored = new Set(['.git', '.pixi', '.astro', 'node_modules', '_build', 'dist', '__pycache__', '.venv']);
-const environmentFiles = new Set(['pixi.lock', 'pixi.toml', 'pyproject.toml', 'environment.yml', 'environment.yaml', 'requirements.txt']);
 const digest = value => createHash('sha256').update(value).digest('hex');
 const asPath = value => value instanceof URL ? fileURLToPath(value) : value;
+const relativePath = (root, path) => relative(root, path).split(sep).join('/');
 const adapterVersion = digest(readFileSync(new URL('../execute.py', import.meta.url)));
 const pools = new Map();
-
-export const isExecutionDependencyFile = name => name.endsWith('.py') || environmentFiles.has(basename(name));
 
 /** Read authored page metadata; MyST does not pass resolved settings to plugins. */
 export async function readPageMetadata(filePath) {
@@ -29,7 +27,12 @@ export async function readPageMetadata(filePath) {
   if (!filePath.endsWith('.ipynb')) return frontmatter(source);
   const notebook = JSON.parse(source);
   const first = notebook.cells?.find(cell => cell.cell_type === 'markdown');
-  return { ...notebook.metadata, ...frontmatter(Array.isArray(first?.source) ? first.source.join('') : first?.source ?? '') };
+  const page = { ...notebook.metadata, ...frontmatter(Array.isArray(first?.source) ? first.source.join('') : first?.source ?? '') };
+  const notebookDependencies = notebook.metadata?.options?.execution?.dependencies;
+  if (notebookDependencies !== undefined && page.options?.execution?.dependencies === undefined) {
+    page.options = { ...page.options, execution: { ...page.options?.execution, dependencies: notebookDependencies } };
+  }
+  return page;
 }
 
 function settings(page, defaults) {
@@ -45,6 +48,11 @@ function settings(page, defaults) {
   // Match MyST's documented alias precedence: explicit execute.skip wins.
   execute.skip ??= page.skip_execution ?? defaults.skip;
   execute.cache ??= true;
+  const dependencies = page.options?.execution?.dependencies;
+  if (dependencies !== undefined && (!Array.isArray(dependencies)
+      || dependencies.some(path => typeof path !== 'string' || !path.trim() || isAbsolute(path)))) {
+    throw new Error('options.execution.dependencies must be a list of paths relative to the notebook');
+  }
   if (execute.depends_on_env !== undefined && (!Array.isArray(execute.depends_on_env) || execute.depends_on_env.some(name => typeof name !== 'string' || !name))) {
     throw new Error('execute.depends_on_env must be a list of environment variable names');
   }
@@ -55,28 +63,29 @@ function settings(page, defaults) {
     throw new Error(`Unsupported kernelspec.name: ${kernel.name}; nbclient uses the selected Pixi Python interpreter`);
   }
   const custom = page.options ?? page.site ?? {};
-  return { ...execute, presentation: custom.presentation ?? page.presentation, thebe: custom.thebe ?? page.thebe };
+  return { ...execute, dependencies, presentation: custom.presentation ?? page.presentation, thebe: custom.thebe ?? page.thebe };
 }
 
-async function dependencyDigest(roots) {
-  const hash = createHash('sha256');
+async function dependencyDigest(root, roots) {
+  const files = new Map();
   const seen = new Set();
-  async function scan(path, explicit = false) {
-    const full = resolve(path);
-    if (seen.has(full)) return;
-    seen.add(full);
-    const info = await stat(full);
+  async function scan(path) {
+    if (seen.has(path)) return;
+    seen.add(path);
+    const info = await stat(path);
     if (info.isDirectory()) {
-      for (const item of (await readdir(full, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
+      for (const item of await readdir(path, { withFileTypes: true })) {
         if (item.isSymbolicLink() || ignored.has(item.name)) continue;
-        if (item.isDirectory() || item.name.endsWith('.py') || environmentFiles.has(item.name) || explicit) await scan(join(full, item.name), explicit);
+        await scan(join(path, item.name));
       }
-    } else if (explicit || full.endsWith('.py') || environmentFiles.has(basename(full))) {
-      hash.update(full); hash.update(await readFile(full));
+    } else if (info.isFile()) {
+      const hash = createHash('sha256');
+      for await (const chunk of createReadStream(path)) hash.update(chunk);
+      files.set(relativePath(root, path), hash.digest('hex'));
     }
   }
-  for (const { path, explicit } of roots) await scan(path, explicit);
-  return hash.digest('hex');
+  for (const path of roots) await scan(path);
+  return digest(JSON.stringify([...files.keys()].sort().map(path => [path, files.get(path)])));
 }
 
 function pool(root, concurrency) {
@@ -98,21 +107,26 @@ function pool(root, concurrency) {
 }
 
 /**
- * nbclient execution for MyST's document transform. Python sources under the
- * project/kernel cwd are cache inputs; external/data inputs must be listed in
- * dependencies or represented by execute.depends_on_env. Cache entries contain
- * successful outputs only and live outside MyST's public site assets.
+ * nbclient execution for MyST's document transform. Cache entries contain
+ * successful outputs and live outside MyST's public site assets.
  */
 export function createDocumentExecution({ root = process.cwd(), python = 'python', timeout = 30,
-  cwd, pixi, skip = false, concurrency = 1, cacheDir, dependencies = [], deadline,
+  cwd, pixi, runtime, skip = false, concurrency = 1, cacheDir, dependencies, deadline,
   runDocument = executeDocument } = {}) {
   root = resolve(asPath(root));
   const workdir = cwd && resolve(root, asPath(cwd));
   if (!Number.isFinite(timeout) || timeout <= 0) throw new Error('Execution timeout must be positive seconds');
   if (typeof skip !== 'boolean') throw new Error('Execution skip must be a boolean');
   if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new Error('Execution concurrency must be a positive integer');
-  if (!Array.isArray(dependencies)) throw new Error('Execution dependencies must be a list of file or directory paths');
+  if (dependencies !== undefined && (!Array.isArray(dependencies)
+      || dependencies.some(path => !(path instanceof URL) && (typeof path !== 'string' || !path.trim())))) {
+    throw new Error('Execution dependencies must be a list of file or directory paths');
+  }
   const directory = resolve(root, asPath(cacheDir) ?? '.astro/nbclient');
+  const projectInputs = (dependencies ?? []).map(path => resolve(root, asPath(path)));
+  const pixiIdentity = pixi && { feature: pixi.feature, manifest: relativePath(root, resolve(root, asPath(pixi.manifest))) };
+  const projectPython = isAbsolute(python) && [root, workdir].filter(Boolean).some(path => python.startsWith(path + sep));
+  const interpreter = projectPython ? { path: relativePath(root, python) } : python;
   const memory = new Map();
   const limited = pool(root, concurrency);
   return {
@@ -125,6 +139,7 @@ export function createDocumentExecution({ root = process.cwd(), python = 'python
       tree.data = { ...tree.data, astroNotebook: { presentation: policy.presentation, thebe: policy.thebe } };
       const items = [];
       const targets = new Map();
+      const pagePath = relativePath(root, file.path);
       visit(tree, ['block', 'inlineExpression'], node => {
         if (node.type === 'block' && node.kind !== 'notebook-code') return;
         const code = node.type === 'block' ? node.children?.find(child => child.type === 'code') : node;
@@ -137,56 +152,54 @@ export function createDocumentExecution({ root = process.cwd(), python = 'python
           if (outputs) outputs.children = [];
           return;
         }
-        const id = digest(`${file.path}:${items.length}:${code.value}`).slice(0, 32);
+        const id = digest(JSON.stringify([pagePath, items.length, code.value])).slice(0, 32);
         items.push({ id, kind: node.type === 'inlineExpression' ? 'expression' : 'cell', source: code.value, tags, origin: code.data?.origin });
         targets.set(id, node);
       });
       if (!items.length) return;
-      const executionCwd = page.kernelspec || page.jupyter?.kernelspec ? dirname(file.path) : workdir ?? dirname(file.path);
-      // Scan declared inputs first. A directory already visited by implicit
-      // Python-only discovery would otherwise hide its non-Python files.
-      const roots = [
-        ...dependencies.map(path => ({ path: resolve(root, asPath(path)), explicit: true })),
-        { path: root }, ...(executionCwd === root ? [] : [{ path: executionCwd }]),
-      ];
-      const inputs = await dependencyDigest(roots);
-      const key = digest(JSON.stringify({ version: 1, adapterVersion, file: file.path,
-        items: items.map(({ origin, ...item }) => item), python, cwd: executionCwd, timeout, deadline, pixi,
-        inputs, environment: (policy.depends_on_env ?? []).map(name => [name, process.env[name] ?? null]) }));
-      const cachePath = join(directory, `${key}.json`);
+      const pageDirectory = dirname(resolve(file.path));
+      const executionCwd = page.kernelspec || page.jupyter?.kernelspec ? pageDirectory : workdir ?? pageDirectory;
+      const inputs = [...projectInputs, ...(policy.dependencies ?? []).map(path => resolve(pageDirectory, path))];
+      tree.data.astroExecutionInputs = inputs.map(path => relativePath(root, path));
+      const useCache = policy.cache && (dependencies !== undefined || policy.dependencies !== undefined);
       const validResponse = result => {
         const expected = items.filter(item => item.kind === 'cell');
         return Array.isArray(result?.notebook?.cells) && result.notebook.cells.length === expected.length
           && result.notebook.cells.every((cell, index) => cell.id === expected[index].id && Array.isArray(cell.outputs))
           && object(result.expressions) && items.filter(item => item.kind === 'expression').every(item => result.expressions[item.id]?.data);
       };
-      const load = async () => {
-        if (policy.cache) {
-          try {
-            const cached = JSON.parse(await readFile(cachePath, 'utf8'));
-            if (cached.key === key && validResponse(cached.response)) return cached.response;
-          } catch (error) { if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error; }
-        }
-        const result = await limited(() => runDocument(items, { python, timeout, cwd: executionCwd, pixi, deadline }));
-        if (!validResponse(result)) throw new Error('Invalid nbclient execution response');
-        if (policy.cache) {
-          await mkdir(directory, { recursive: true });
-          const temporary = `${cachePath}.${randomUUID()}.tmp`;
-          try { await writeFile(temporary, JSON.stringify({ key, response: result })); await rename(temporary, cachePath); }
-          finally { await rm(temporary, { force: true }); }
-          const entries = (await readdir(directory)).filter(name => /^[0-9a-f]{64}\.json$/.test(name));
-          if (entries.length > 128) {
-            const dated = await Promise.all(entries.map(async name => ({ name, time: (await stat(join(directory, name))).mtimeMs })));
-            for (const entry of dated.sort((a, b) => a.time - b.time).slice(0, dated.length - 128)) await rm(join(directory, entry.name), { force: true });
-          }
+      const run = async () => {
+        const computed = await limited(() => runDocument(items, { python, timeout, cwd: executionCwd, pixi, deadline }));
+        if (!validResponse(computed)) throw new Error('Invalid nbclient execution response');
+        return computed;
+      };
+      const load = async key => {
+        const cachePath = join(directory, `${key}.json`);
+        try {
+          const cached = JSON.parse(await readFile(cachePath, 'utf8'));
+          if (cached.key === key && validResponse(cached.response)) return cached.response;
+        } catch (error) { if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error; }
+        const result = await run();
+        await mkdir(directory, { recursive: true });
+        const temporary = `${cachePath}.${randomUUID()}.tmp`;
+        try { await writeFile(temporary, JSON.stringify({ key, response: result })); await rename(temporary, cachePath); }
+        finally { await rm(temporary, { force: true }); }
+        const entries = (await readdir(directory)).filter(name => /^[0-9a-f]{64}\.json$/.test(name));
+        if (entries.length > 128) {
+          const dated = await Promise.all(entries.map(async name => ({ name, time: (await stat(join(directory, name))).mtimeMs })));
+          for (const entry of dated.sort((a, b) => a.time - b.time).slice(0, dated.length - 128)) await rm(join(directory, entry.name), { force: true });
         }
         return result;
       };
-      let response;
+      let response, key;
       try {
-        if (!policy.cache) response = structuredClone(await load());
+        if (!useCache) response = await run();
         else {
-          if (!memory.has(key)) memory.set(key, load());
+          key = digest(JSON.stringify({ version: 3, adapterVersion, file: pagePath,
+            items: items.map(({ origin, ...item }) => item), interpreter, runtime, platform: process.platform, arch: process.arch,
+            cwd: relativePath(root, executionCwd), timeout, deadline, pixi: pixiIdentity, inputs: await dependencyDigest(root, inputs),
+            environment: (policy.depends_on_env ?? []).map(name => [name, process.env[name] ?? null]) }));
+          if (!memory.has(key)) memory.set(key, load(key));
           response = structuredClone(await memory.get(key));
           if (memory.size > 128) memory.delete(memory.keys().next().value);
         }

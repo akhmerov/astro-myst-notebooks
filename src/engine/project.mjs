@@ -182,6 +182,7 @@ export async function buildEngine(engine, { force = false } = {}) {
     const settings = { root: engine.root, ...options.execution, cwd: pathOf(options.execution?.cwd ?? engine.root),
       dependencies: options.execution?.dependencies?.map(pathOf),
       pixi: options.execution?.pixi && { ...options.execution.pixi, manifest: pathOf(options.execution.pixi.manifest) },
+      runtime: engine.executionRuntime,
       cacheDir: join(engine.cache, 'execution') };
     const repositoryLinks = options.myst?.repositoryLinks;
     if (repositoryLinks) {
@@ -263,6 +264,7 @@ export default {
     const contentRoutes = new Map();
     const documentEntries = [];
     const documentInputs = new Set();
+    const executionInputs = new Set();
     const compiled = [];
     const prefix = String(engine.base ?? '/').replace(/\/$/, '');
     for (const name of await readdir(join(engine.site, 'content'))) {
@@ -272,6 +274,8 @@ export default {
       if (page.mdast?.data?.astroEngine?.version !== 1) throw new Error(`MyST did not apply the Astro document plugin: ${page.location}`);
       for (const input of page.mdast.data.astroEngine.inputs) documentInputs.add(resolve(engine.root, input));
       delete page.mdast.data.astroEngine.inputs;
+      for (const input of page.mdast.data.astroExecutionInputs ?? []) executionInputs.add(resolve(engine.root, input));
+      delete page.mdast.data.astroExecutionInputs;
       await finalizeOrigins(page.mdast, { root: pathOf(options.execution?.cwd ?? engine.root) });
       const file = resolve(engine.root, page.location.replace(/^\//, ''));
       const id = engine.routeByFile.get(file) ?? page.slug;
@@ -334,6 +338,7 @@ export default {
     }
     engine.publicAssets = publicAssets;
     engine.documentInputs = documentInputs;
+    engine.executionInputs = executionInputs;
     engine.manifest = manifest;
     engine.revision++;
     return engine;

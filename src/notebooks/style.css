@@ -173,6 +173,8 @@ jupyter-notebook { display: block; }
 }
 .jupyter-output.jupyter-inline img { display: inline-block; margin: 0; max-height: 1.6em; width: auto; vertical-align: middle; }
 .katex-display { overflow-x: auto; overflow-y: hidden; padding-block: 0.35rem; }
+.math-with-punctuation { white-space: nowrap; }
+.math-wrap-opportunity { white-space: normal; }
 
 .jupyter-output table.dataframe { border: 0; border-collapse: collapse; }
 .jupyter-output table.dataframe :is(th, td) {

@@ -80,7 +80,7 @@ pages, including the pages that include them.
 | `python` | `python` | Existing interpreter for nbclient and its kernel |
 | `timeout` | `30` | Per-cell timeout in seconds |
 | `concurrency` | `1` | Maximum native kernels executing together |
-| `dependencies` | `[]` | Additional Python or data inputs, as paths or file URLs |
+| `dependencies` | Unset | Shared execution cache inputs, as paths or file URLs |
 | `pixi` | Unset | `{ manifest: URL, feature: string }` for declared Jupyter-version checks |
 
 The adapter executes each page that needs computation in a fresh kernel. It
@@ -96,10 +96,8 @@ Per-cell timeouts fail the build. The outer execution deadline covers startup
 and cleanup, and terminates the kernel process as well as the adapter if they
 hang. Reader-side browser Python has a separate lifecycle.
 
-Successful outputs are cached under the managed Astro cache. Executable source,
-cell tags, settings, Python source under the project and execution directories,
-and environment manifests/lockfiles contribute to the cache key. Prose-only
-edits reuse computed outputs. Declare external or data inputs explicitly:
+Set `execution.dependencies` to opt every notebook into caching. List shared
+inputs such as a lockfile or imported package, including any compiled extensions:
 
 ```js
 notebooks({
@@ -107,31 +105,52 @@ notebooks({
     cwd: new URL('../', import.meta.url),
     timeout: 60,
     concurrency: 2,
-    dependencies: [new URL('../data/measurements.csv', import.meta.url)],
+    dependencies: [
+      new URL('../pixi.lock', import.meta.url),
+      new URL('../src/mypackage/', import.meta.url),
+    ],
   },
 })
 ```
 
-Paths given as strings in `dependencies` resolve from the Astro root. For an
-input represented by an environment variable, list its name in page frontmatter:
+Project paths given as strings resolve from the Astro root. In a MyST page's
+frontmatter or an `.ipynb` notebook's metadata, use `options.execution.dependencies`
+for inputs that affect just that notebook. These paths resolve from the
+notebook's directory and are added to the shared inputs. List environment
+variables that affect the results in `execute.depends_on_env`:
 
 ```yaml
+options:
+  execution:
+    dependencies: [../../data/measurements.csv]
 execute:
-  skip: false
-  cache: true
   depends_on_env: [DOCUMENT_DATA_VERSION]
 ```
 
-`execute.skip` disables build execution for the page; `execute.cache: false`
-disables output reuse. `depends_on_env` invalidates outputs when the listed
-values change. These are the supported `execute` keys; other keys fail rather
-than being ignored. The older `skip_execution` alias is accepted, with an
-explicit `execute.skip` taking precedence. Cell tags can skip individual cells
-or allow an expected exception; see [execution controls](authoring.md#execution-is-independent).
+Set either dependency list to `[]` to opt into caching when that list has no
+file inputs. When both lists are omitted, the notebook runs on each build.
+Declared directories include files recursively and skip symlinked children and
+build and environment directories such as `dist` and `.pixi`. A declared
+input edit triggers a dev rebuild, including inputs outside the Astro root.
+
+Declaring an input tracks the file at its existing path. For pages that use
+`execution.cwd`, try a build with it set to an existing empty directory to
+catch accidental reads relative to the project root. Installed packages and
+files opened by absolute path remain accessible.
+
+Successful outputs persist in `notebooks/engine/execution/` under Astro's
+`cacheDir`. Executable source, cell tags, the selected Python runtime, and
+declared inputs contribute to the key. Prose edits reuse the cache. Restore it
+in another checkout with the same relative paths, inputs, and execution
+environment to reuse the outputs.
+
+`execute.skip` disables build execution for a page. `execute.cache: false`
+runs it on every build. The older `skip_execution` alias is accepted, with an
+explicit `execute.skip` taking precedence. See
+[execution controls](authoring.md#execution-is-independent) for cell tags.
 
 Restart the development server after changing the installed interpreter or its
-packages. An external data file changes the cache key when a build runs; if it
-is outside the watched source tree, trigger a rebuild after editing it.
+packages.
 
 ### Interactive execution
 
@@ -195,9 +214,8 @@ representation used for notebook source-map offsets.
 group headings and page slugs for navigation tooling. Astro still owns the sidebar.
 
 In development, edits to included files and local document assets rebuild the
-affected site. Document inputs do not invalidate the notebook execution cache
-unless they are also execution inputs, such as imported Python source or files
-listed in `execution.dependencies`.
+site. A file invalidates cached notebook outputs when it is also a declared
+execution dependency.
 
 ## Reference inventories
 
@@ -321,6 +339,10 @@ runtime settings, then make these changes:
   a MyST table of contents, frontmatter slugs, or explicit source metadata.
 - Declare bibliography files in `project.bibliography` in `myst.yml` for citations
   shared across pages and included notes.
+- List all project files that can affect notebook outputs, including imports,
+  data, and lockfiles, in `execution.dependencies` or
+  `options.execution.dependencies`. The cache now tracks declared files, so
+  edits to an undeclared import can leave cached outputs stale.
 - Ordinary Markdown and notebook links must resolve to a published page or a
   uniquely including page. Use `{download}` to link to unpublished source files
   or to keep an explicit page-source download.

@@ -12,7 +12,7 @@ export const mystRehype = locations => ({
   handlers: { root: (state, tree) => {
     // Deterministic per-page ids for generated controls, stable across builds.
     let tabSets = 0;
-    const rendered = mystToHast({
+    return mystToHast({
     allowDangerousHtml: true,
     handlers: {
       text: locations.text,
@@ -116,8 +116,6 @@ export const mystRehype = locations => ({
       ]),
     },
     })(tree);
-    locations.append(rendered);
-    return rendered;
   } },
 });
 

@@ -4,7 +4,6 @@ import { sep, resolve, relative, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildEngine, enginePages, getEngine } from './project.mjs';
 import { renderPage } from './render.mjs';
-import { isExecutionDependencyFile } from './execution.mjs';
 import { notebookPaths, pageUrl } from '../paths.js';
 
 export interface EngineLoaderOptions { base?: URL; sources?: Record<string, {id: string; title: string}>; documents?: URL; }
@@ -22,7 +21,8 @@ export function mystLoader(options: EngineLoaderOptions = {}): Loader {
     let pending = Promise.resolve();
     const load = async (force = false) => {
       await buildEngine(engine, { force });
-      if (context.watcher && engine.documentInputs.size) context.watcher.add([...engine.documentInputs]);
+      const inputs = [...engine.documentInputs, ...engine.executionInputs];
+      if (context.watcher && inputs.length) context.watcher.add(inputs);
       const pages = await enginePages(engine);
       const routes = engine.routes;
       const entries = [];
@@ -55,25 +55,27 @@ export function mystLoader(options: EngineLoaderOptions = {}): Loader {
     await load();
     if (context.watcher) {
       const watcher = context.watcher;
-      const inputPaths = (engine.options.execution?.dependencies ?? []).map((path: URL | string) =>
-        resolve(engine.root, path instanceof URL ? fileURLToPath(path) : path));
-      const apiPaths = engine.options.api?.searchPaths?.map((path: URL | string) =>
-        resolve(engine.root, path instanceof URL ? fileURLToPath(path) : path)) ?? [];
-      const cwd = fileURLToPath(engine.options.execution?.cwd ?? context.config.root);
-      watcher.add([engine.source, engine.configFile, ...(resolve(cwd) === engine.root ? [] : [cwd]), ...inputPaths, ...apiPaths]);
+      const apiPaths = engine.options.api ? (engine.options.api.searchPaths ?? ['.']).map((path: URL | string) =>
+        resolve(engine.root, path instanceof URL ? fileURLToPath(path) : path)) : [];
+      watcher.add([engine.source, engine.configFile, ...apiPaths]);
       let timer: ReturnType<typeof setTimeout>;
       const changed = (file: string) => {
         const absolute = resolve(engine.root, file);
         const normalized = absolute.split(sep).join('/');
         if (normalized.includes('/node_modules/') || normalized.includes('/.pixi/') || normalized.includes('/_build/') || normalized.includes('/.astro/') || normalized.endsWith('/.astro-myst.generated.yml')) return;
-        const explicitInput = inputPaths.some((path: string) => absolute === path || absolute.startsWith(path + sep));
+        const executionInput = [...engine.executionInputs].some(path => absolute === path || absolute.startsWith(path + sep));
         const configOrDocument = ['.md', '.ipynb', '.yml', '.yaml', '.bib'].includes(extname(file));
-        if (!explicitInput && !engine.documentInputs.has(absolute) && !configOrDocument && !isExecutionDependencyFile(absolute)) return;
+        const apiInput = extname(file) === '.py' && apiPaths.some((path: string) => absolute.startsWith(path + sep));
+        if (!executionInput && !engine.documentInputs.has(absolute) && !configOrDocument && !apiInput) return;
         clearTimeout(timer);
         timer = setTimeout(() => { pending = pending.then(() => load(true)).catch(error => context.logger.error(String(error))); }, 100);
       };
-      watcher.on('change', changed).on('add', changed).on('unlink', changed);
-      watcher.once('close', () => { clearTimeout(timer); watcher.off('change', changed).off('add', changed).off('unlink', changed); });
+      const events = ['change', 'add', 'unlink', 'addDir', 'unlinkDir'] as const;
+      for (const event of events) watcher.on(event, changed);
+      watcher.once('close', () => {
+        clearTimeout(timer);
+        for (const event of events) watcher.off(event, changed);
+      });
     }
   } };
 }

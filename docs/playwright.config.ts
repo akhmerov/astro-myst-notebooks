@@ -14,7 +14,7 @@ export default defineConfig({
   timeout: 180000,
   projects: [
     { name: 'chromium' },
-    { name: 'firefox', testMatch: /plotly\.spec\.ts/, use: {
+    { name: 'firefox', testMatch: /(?:plotly|math-punctuation)\.spec\.ts/, use: {
       browserName: 'firefox',
       launchOptions: { executablePath: process.env.PLAYWRIGHT_FIREFOX_EXECUTABLE,
         firefoxUserPrefs: { 'webgl.force-enabled': true, 'webgl.disabled': false } },

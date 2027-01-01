@@ -11,7 +11,11 @@ export default defineConfig({
       title: 'Astro MyST Notebooks',
       plugins: [notebooks({
         presentation: { input: 'show', stderr: 'remove' },
-        execution: { cwd: new URL('../', import.meta.url), timeout: 30 },
+        execution: {
+          cwd: new URL('../', import.meta.url),
+          timeout: 30,
+          dependencies: [new URL('../pixi.lock', import.meta.url)],
+        },
         interactive: { mounts: [
           { source: new URL('./data/measurements/', import.meta.url), target: '/data/measurements' },
           { source: new URL('./data/description.txt', import.meta.url), target: '/data' },

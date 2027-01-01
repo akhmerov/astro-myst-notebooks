@@ -11,6 +11,7 @@ import { toHtml } from 'hast-util-to-html';
 import { visit } from 'unist-util-visit';
 import { VFile } from 'vfile';
 import { mystRehype, rehypeDocumentBase, rehypeMathErrors } from './hast.mjs';
+import { rehypeMathPunctuation } from './math-punctuation.mjs';
 import { rehypeJupyter } from '../mime.mjs';
 import { hydrateOutput, presentNotebooks } from './notebook.mjs';
 import { finalizeOrigins } from './provenance.mjs';
@@ -270,11 +271,13 @@ export async function renderPage(page, { root, base = '/', interactive = true, p
   await restoreListSpacing(tree, { root, path: file.path });
   const headings = [];
   visit(tree, 'heading', node => { headings.push({ depth: node.depth, slug: node.html_id ?? node.identifier, text: headingText(node) }); });
+  const locations = createSourceLocations(root, sources, sourceMaps, file.path);
   const processor = unified()
     .use(presentNotebooks, { interactive, presentation, sourceMaps })
-    .use(remarkRehype, mystRehype(createSourceLocations(root, sources, sourceMaps, file.path)))
+    .use(remarkRehype, mystRehype(locations))
     .use(normalizeFootnoteIds)
     .use(rehypeJupyter).use(rehypeKatex).use(rehypeMathErrors)
+    .use(rehypeMathPunctuation, locations).use(() => locations.append)
     .use(rehypeExpressiveCode, {
       themeCssSelector: theme => `[data-theme="${theme.type}"]`, useDarkModeMediaQuery: false,
     })

@@ -37,7 +37,7 @@ export interface ExecutionOptions {
   timeout?: number;
   /** Maximum native kernels executing at once. */
   concurrency?: number;
-  /** External Python/data inputs in addition to project Python files and environment locks. */
+  /** Shared cache inputs, relative to the Astro root or as file URLs. An empty list opts into caching without shared files. */
   dependencies?: (URL | string)[];
   pixi?: { manifest: URL; feature: string };
 }
